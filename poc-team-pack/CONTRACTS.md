@@ -6,12 +6,12 @@ What each task depends on and what it must deliver. If you need to change a name
 
 | Repo | Branch | Who | Notes |
 |---|---|---|---|
-| `omi-enterprise-payment-hub` (EPH, new) | `feature/PRDV-24238` | Marco; Dev 2 for Task 5 | `git init -b main`, one empty initial commit, then the feature branch. Migrations live on the feature branch (the new repo has no `migrations` branch). |
-| `omi-enterprise-payment-hub` | `feature/PRDV-24238-maya-wallet` | Dev 2 | From `feature/PRDV-24238` after Task 4; rebase on Tasks 6 and 7 before wiring Task 12. Marco merges it back locally. |
-| `omi-backend` | `feature/PRDV-24238` from `main` | Dev 2 (Task 13), Marco (Tasks 14 to 16) | Task 13 must be here **by Jan 8**. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
-| `omi-backend` | `feature/PRDV-24238-maya-wallet` | Dev 2 | From `feature/PRDV-24238` after Task 13, for Tasks 18 and 17. Marco merges it back locally. |
+| `omi-enterprise-payment-hub` (EPH, new) | `feature/PRDV-24238` | Jaco; Kazuya for Task 5 | `git init -b main`, one empty initial commit, then the feature branch. Migrations live on the feature branch (the new repo has no `migrations` branch). |
+| `omi-enterprise-payment-hub` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 4; rebase on Tasks 6 and 7 before wiring Task 12. Jaco merges it back locally. |
+| `omi-backend` | `feature/PRDV-24238` from `main` | Kazuya (Task 13), Jaco (Tasks 14 to 16) | Task 13 must be here **by Jan 8**. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
+| `omi-backend` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 13, for Tasks 18 and 17. Jaco merges it back locally. |
 
-Until DevOps creates the repos under `sm-omi`, Marco shares them as a `git bundle`.
+Until DevOps creates the repos under `sm-omi`, Jaco shares them as a `git bundle`.
 
 **Shared files, one owner per part:**
 - `eph/providers/maya/provider.py`: `create` dispatches by method to `_create_card` (Task 4), `_create_saved_card` (Task 10) and `_create_wallet` (Task 12). Key choice (Vault or Pay with Maya) lives in `get_status` / `find_by_reference`.
@@ -111,16 +111,16 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 
 ## 6. omi-backend interfaces between tasks
 
-**Task 13 (Dev 2), used by Tasks 15 to 18:**
+**Task 13 (Kazuya), used by Tasks 15 to 18:**
 - `PaymentGatewayPluginId.MAYA = "smop.payments.maya"` and `MayaPlugin`, registered in `PLUGINS`.
 - `routing.maya_gateway_for(user, gateway, channel_code) -> str | None` and `routing.is_maya_card_user(user) -> bool`.
 - `client.EphClient`: `create_payment(payload)`, `get_payment_by_reference(reference)`, `save_card(customer_ref, card_token, return_url)`, `delete_card(customer_ref, card_id)`. Bearer `EPH_API_KEY`, 10 s timeout. `EphUnavailable` for timeouts, connection errors and 5xx; `EphRejected(code, status)` for 4xx.
 - `client.amount_str(Decimal) -> str`: exactly 2 places; `Payment.total` has 3 places, so `1500.500` → `"1500.50"`, and a nonzero third decimal raises `ValueError` (never rounded).
 - `checkout.return_url_for(payment)` = `APP_BASE_URL` + the signed check-order URL from `XenditV3PaymentRequestMixin.get_loading_url`.
 
-**Task 14 (Marco), used by Task 15:** `saleor/payment/paid_notifications.py` with `PaidNotification` (protocol: `event`, `reference_id`, `payment_request_id`, `channel_code`, `outcome`), `create_order_once(...)`, `record_inactive_attempt(...)`, `handle_repeat(...)`. Xendit's behaviour is unchanged.
+**Task 14 (Jaco), used by Task 15:** `saleor/payment/paid_notifications.py` with `PaidNotification` (protocol: `event`, `reference_id`, `payment_request_id`, `channel_code`, `outcome`), `create_order_once(...)`, `record_inactive_attempt(...)`, `handle_repeat(...)`. Xendit's behaviour is unchanged.
 
-**Task 15 (Marco), used by Task 17 and the staging requery:** `verify_callback`, `handle_payment_event(request, event_type, payment_obj)`, `write_card_copy(card_obj)`, `MayaPaidNotification`.
+**Task 15 (Jaco), used by Task 17 and the staging requery:** `verify_callback`, `handle_payment_event(request, event_type, payment_obj)`, `write_card_copy(card_obj)`, `MayaPaidNotification`.
 
 **What omi-backend does with EPH's create reply** (Task 16 cards, Task 18 wallet):
 

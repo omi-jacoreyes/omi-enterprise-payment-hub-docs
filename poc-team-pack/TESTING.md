@@ -27,8 +27,8 @@ Other rules:
 ## 3. Fixtures and sandbox
 
 **Fixtures** in the EPH repo's `tests/fixtures/maya/`: response **bodies only, never headers**, recorded by a human from sandbox runs.
-- Marco: `vault_create_payment.json`, `vault_payment_success.json`, `vault_payment_failed.json` (wrong 3DS password), `payment_rrn_list.json`, `customer_create.json`, `card_link.json`, `card_verified.json`, `card_preverification.json`, `customer_card_payment_success_no3ds.json`, `webhook_payment_success.json` (Maya's documented sample), `vault_token_reused_error.json`. Marco also records how soon a just-created payment appears in `GET /payment-rrns/{rrn}`.
-- Dev 2: `pwm_create.json`, `pwm_payment_success.json`, `pwm_payment_failed.json`.
+- Jaco: `vault_create_payment.json`, `vault_payment_success.json`, `vault_payment_failed.json` (wrong 3DS password), `payment_rrn_list.json`, `customer_create.json`, `card_link.json`, `card_verified.json`, `card_preverification.json`, `customer_card_payment_success_no3ds.json`, `webhook_payment_success.json` (Maya's documented sample), `vault_token_reused_error.json`. Jaco also records how soon a just-created payment appears in `GET /payment-rrns/{rrn}`.
+- Kazuya: `pwm_create.json`, `pwm_payment_success.json`, `pwm_payment_failed.json`.
 - Before committing a fixture, check it has no buyer details you wouldn't want in the repo. Sandbox test data only.
 
 **Sandbox:**

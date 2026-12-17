@@ -51,7 +51,7 @@ The demo says plainly that real webhook delivery and retries, the IP allowlist o
 - Registering a Maya webhook on the public keys. They are shared with other people: we would overwrite theirs or receive their events.
 - AWS resources and the deploy file. Mangum is wired and tested with a sample event only.
 - The omi-backend requery backstop (Task 19, moved to staging).
-- QR Ph, wallet linking, authorize-and-capture: Dev 2 write-ups only.
+- QR Ph, wallet linking, authorize-and-capture: Kazuya write-ups only.
 - MBOS, Webtool and Treasury refund changes for the new gateway ID (staging list in `CONTRACTS.md` Section 7).
 - Restructuring existing omi-backend code beyond what a task needs. List ideas as follow-ups.
 
@@ -90,10 +90,10 @@ Repo gotchas:
 
 ## 6. Who does what, and when
 
-| Part | Marco | Dev 2 |
+| Part | Jaco | Kazuya |
 |---|---|---|
-| **Build part 1**, Dec 21 to Jan 8 | Tasks 1 to 4 and 6 to 10. Reviews Tasks 5 and 13. App integration spec (document) due Jan 8. | Task 5 on Dec 28 to 29, merged before Marco starts Task 7. Task 12 (client part after Task 4, wiring after Tasks 6 and 7). Task 13 from about Jan 4, **on `feature/PRDV-24238` by Jan 8**. Write-ups: QR Ph via the Pay with Maya sandbox, wallet linking. |
-| **Build part 2**, Jan 11 to Jan 22 | Task 11, Tasks 14 to 16, Task 20. Task 21 only if Maya's API arrived. | Task 18, then Task 17 from about Jan 15 (reviewed by Marco). Live wallet runs. |
+| **Build part 1**, Dec 21 to Jan 8 | Tasks 1 to 4 and 6 to 10. Reviews Tasks 5 and 13. App integration spec (document) due Jan 8. | Task 5 on Dec 28 to 29, merged before Jaco starts Task 7. Task 12 (client part after Task 4, wiring after Tasks 6 and 7). Task 13 from about Jan 4, **on `feature/PRDV-24238` by Jan 8**. Write-ups: QR Ph via the Pay with Maya sandbox, wallet linking. |
+| **Build part 2**, Jan 11 to Jan 22 | Task 11, Tasks 14 to 16, Task 20. Task 21 only if Maya's API arrived. | Task 18, then Task 17 from about Jan 15 (reviewed by Jaco). Live wallet runs. |
 | **Run-through**, Jan 25 to 29 | Runbook, regression matrix, demo | Wallet part of the demo |
 
 - Each part has 10 working days (holidays: Dec 24 to 25, Dec 30 to 31, Jan 1). Part 1 has no slack.
