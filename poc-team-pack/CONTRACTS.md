@@ -1,0 +1,147 @@
+# Contracts
+
+What each task depends on and what it must deliver. If you need to change a name or signature listed here, agree it with the other dev first and update this file in the same PR.
+
+## 1. Repos, branches and merge points
+
+| Repo | Branch | Who | Notes |
+|---|---|---|---|
+| `omi-enterprise-payment-hub` (EPH, new) | `feature/PRDV-24238` | Marco; Dev 2 for Task 5 | `git init -b main`, one empty initial commit, then the feature branch. Migrations live on the feature branch (the new repo has no `migrations` branch). |
+| `omi-enterprise-payment-hub` | `feature/PRDV-24238-maya-wallet` | Dev 2 | From `feature/PRDV-24238` after Task 4; rebase on Tasks 6 and 7 before wiring Task 12. Marco merges it back locally. |
+| `omi-backend` | `feature/PRDV-24238` from `main` | Dev 2 (Task 13), Marco (Tasks 14 to 16) | Task 13 must be here **by Jan 8**. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
+| `omi-backend` | `feature/PRDV-24238-maya-wallet` | Dev 2 | From `feature/PRDV-24238` after Task 13, for Tasks 18 and 17. Marco merges it back locally. |
+
+Until DevOps creates the repos under `sm-omi`, Marco shares them as a `git bundle`.
+
+**Shared files, one owner per part:**
+- `eph/providers/maya/provider.py`: `create` dispatches by method to `_create_card` (Task 4), `_create_saved_card` (Task 10) and `_create_wallet` (Task 12). Key choice (Vault or Pay with Maya) lives in `get_status` / `find_by_reference`.
+- `saleor/payment/gateways/maya/checkout.py`: one function per task: `return_url_for` (Task 13), `start_card_payment` (Task 16), `start_wallet_payment` (Task 18).
+- `saleor/payment/views/xendit.py`: Task 14 moves the shared order step out; Task 16 adds the Maya-token filter at the token check; Task 18 adds the wallet branch in `CheckoutView.get`. Keep each change small and rebase before merging.
+
+## 2. API rules (EPH REST, TS Section 2)
+
+- **Auth:** `Authorization: Bearer eph_<prefix>_<secret>`, one key per business unit. Missing or bad key → `401 unauthorized`.
+- **Reference:** `^(?!C-)[A-Za-z0-9_-]{1,36}$`, unique per business unit, sent to Maya as `requestReferenceNumber` unchanged. SMOP sends `smop_trans_id`. Test references that are not a `smop_trans_id` start with `EPHPOC-`. `C-` is reserved for EPH's card-verification references.
+- **Idempotency:** a repeat `POST /v1/payments` with the same body returns the payment as it is now (`200`), including `pending` with `redirect_url: null` while the first request is still running. A different body with the same reference → `409 idempotency_conflict`.
+- **Amounts:** decimal strings with exactly 2 places (`"1500.50"`), `0 < amount <= 999999999.99`, currency `PHP` only. 3 places → `400 validation_error`. EPH sends Maya a JSON number (`float(amount)` at the HTTP edge) and reads Maya's JSON with `parse_float=Decimal`.
+- **IDs:** `pay_<uuid hex>`, `card_<uuid hex>`, `rfd_<uuid hex>`; the outbox `event_id` is a plain UUID.
+- **Errors:** `{"code": "...", "message": "..."}`. Codes: `unauthorized` 401, `validation_error` 400, `return_url_not_allowed` 400, `not_found` 404, `saved_card_not_found` 404, `idempotency_conflict` 409, `provider_error` 502.
+- **Return URLs** must be on the business unit's allowlist: scheme, host, port and path match exactly; the query is ignored; fragments are rejected.
+- **Time** is stored in UTC. `Asia/Manila` only for the void/refund cutoff (Task 21).
+- **Timeouts:** Maya `(3.05, 10)`; inline callback 2 s; sweeper callback 5 s; omi-backend → EPH 10 s.
+- **Logs** carry IDs only: never card data, keys or buyer details. Alerts start with `EPH-ALERT` (EPH) or `MAYA-ALERT` (omi-backend).
+- Every endpoint change re-exports `openapi.yaml` with `make schema`, committed with the change.
+
+**Endpoints:**
+
+| Endpoint | Task | Notes |
+|---|---|---|
+| `GET /healthz` | 1 | `{"status": "ok"}` |
+| `POST /v1/payments` | 6, 10, 12 | `201` new, `200` repeat. Body: `reference`, `amount`, `currency`, `method` (`card` or `maya_wallet`), `return_url`, `metadata`, optional `merchant_account_code`, card fields (`card_token` or `saved_card_id`, `save_card`, `customer_ref`). Reply: the payment object plus `redirect_url`. |
+| `GET /v1/payments/{id}`, `GET /v1/payments?reference=` | 6 | Scoped to the business unit; another unit's payment → 404 |
+| `GET /return/{payment_id}` | 7 | No auth. Asks Maya, applies, then `302` to the `return_url` with `status=` appended |
+| `POST /webhooks/maya/{merchant_account_code}` | 8 | Signature then IP check. Always `200` after verification. Never calls Maya |
+| `POST /v1/customers/{customer_ref}/cards` | 11 | `201` with the card object plus `redirect_url` (Maya's verification page) |
+| `GET /v1/customers/{customer_ref}/cards`, `DELETE …/cards/{id}` | 11 | List verified, not-removed cards; delete → `204` |
+| `GET /return/cards/{card_id}` | 11 | Reads the card at Maya, then `302` with `status=verified|failed|expired|pending` |
+| `/v1/schema/`, `/v1/docs/` | 1 | OpenAPI and Swagger |
+
+The payment object and card object shapes are in TS Section 2. They are the same in `GET` and in every callback.
+
+## 3. Callback: EPH → omi-backend
+
+- **URL:** the business unit's callback URL (locally `http://127.0.0.1:8000/api/payments/eph-callback`).
+- **Headers:** `X-Payment-Timestamp` (unix seconds) and `X-Payment-Signature` = hex HMAC-SHA256 of `f"{timestamp}."` + raw body, with the business unit's callback secret. The receiver rejects timestamps older than 300 s and compares with `hmac.compare_digest`.
+- **Body:** `{"event_id", "type", "occurred_at", "payment" | "card" | "refund": {object}}`.
+- **Types:** `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `card.saved`, `card.save_failed` (and `refund.*` only with Task 21).
+- **Delivery:** an outbox row is written in the same transaction as the status change. EPH tries it inline (2 s), and the sweeper retries due rows with backoff `1, 2, 4, 8, 15, 30, 60, 60, 60, 60` minutes, 10 attempts, then marks it `dead` and logs `EPH-ALERT callback dead event_id=<id>`. Webhook and return rows start 60 s out; API and requery rows are due at once.
+- **One event per (subject, type):** a duplicate is a no-op.
+- **omi-backend replies:** `2xx` = done (including "ignored"); `401` = bad signature or old timestamp; `500` = order creation failed, so the outbox retries.
+
+**omi-backend branch order for payment events** (Task 15, same lookups as Xendit V3):
+1. Look up the **active** Payment with `smop_trans_id = reference` and gateway `smop.payments.maya`. Only for `payment.succeeded` / `payment.succeeded_late`, fall back to the newest inactive row. None → `200 ignored` plus an error log.
+2. `payment.succeeded_late` → `record_inactive_attempt` (Treasury refund record, no order), `MAYA-ALERT`.
+3. `payment.succeeded` on a row with `not is_active` and (no order or `NOT_CHARGED`) → `record_inactive_attempt`.
+4. Row already has an order → `handle_repeat`.
+5. Not `payment.succeeded` → `NO_ORDER_CREATED` event with the type, `200`.
+6. Else → `create_order_once(created_from="maya_callback")`, copying `approval_code`, `charged_at = paid_at`, `cc_brand`, `cc_last_digits` and `gateway_payment_request_id` (EPH's `pay_` ID).
+
+## 4. Payment status rules (EPH)
+
+| Maya status | EPH status |
+|---|---|
+| `PAYMENT_SUCCESS` | `succeeded` |
+| `PAYMENT_FAILED`, `AUTH_FAILED` | `failed` |
+| `PAYMENT_EXPIRED` | `expired` |
+| `PAYMENT_CANCELLED` | `cancelled` |
+| anything else (`PENDING_TOKEN`, `PENDING_PAYMENT`, `FOR_AUTHENTICATION`, `AUTHENTICATING`, `AUTH_NOT_ENROLLED`, `AUTH_SUCCESS`, `PAYMENT_PROCESSING`, `VOIDED`, `REFUNDED`) | no change |
+
+Card states: `PREVERIFICATION` → `preverification`, `VERIFYING` → `verifying`, `VERIFIED` → `verified`, `EXPIRED` → `expired`, anything else → `failed`.
+
+`apply_provider_status` (Task 7) is the single locked write path that the webhook, return, requery and create (path D) all use:
+1. Reference, amount or currency differ from our row → audit event, `EPH-ALERT snapshot mismatch`, no change.
+2. No status change → nothing.
+3. `succeeded` again with a different Maya payment ID → audit event, `EPH-ALERT duplicate provider payment`, no change.
+4. Allowed: `pending → succeeded | failed | cancelled | expired`, and `expired | failed | cancelled → succeeded` (sends `payment.succeeded_late`). Anything else is audited and ignored.
+
+Payload fields kept from Maya (everything else is dropped before storing): `id`, `status`, `requestReferenceNumber`, `amount`, `currency`, `totalAmount`, `receiptNumber`, `approvalCode`, `createdAt`, `updatedAt`, `paymentAt`, `fundSource.type`, `fundSource.details.{scheme,last4,masked}`, `canVoid`, `canRefund`, `receipt.transactionId`.
+
+## 5. EPH interfaces between tasks
+
+**Task 4 (`eph/providers/base.py`):**
+- `ProviderPayment` (frozen dataclass): `provider_payment_id`, `request_reference_number`, `status` (EPH status or `None`), `raw_status`, `amount: Decimal`, `currency`, `paid_at`, `receipt_number`, `transaction_id`, `approval_code`, `card_brand`, `card_last4`, `channel`, `redirect_url`, `payload`.
+- `ProviderCard`: `provider_card_token`, `state`, `masked_number`, `brand`, `expiry_month`, `expiry_year`, `is_default`, `verification_url`.
+- `CreatePaymentRequest`: `merchant_account`, `method`, `reference`, `amount`, `return_url`, `card_token`, `provider_customer_id`, `provider_card_token`.
+- `ProviderTimeout` (timeout, connection error **or 5xx**: the result is unknown) and `ProviderError(code, message, http_status)` (4xx only).
+- `PaymentProvider` protocol: `create`, `get_status(merchant_account, method, provider_payment_id)`, `find_by_reference(merchant_account, method, reference) -> list`, `verify_webhook`, `create_customer`, `link_card`, `get_card`, `delete_card`. `get_provider(merchant_account)`.
+- `credentials.maya_keys(merchant_account, "vault" | "pwm")` reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_{PUBLIC|SECRET}_KEY`.
+
+**Task 5 (`eph/callbacks/services.py`):**
+- `enqueue(business_unit, type, object_key, object_payload, *, payment=None, saved_card=None, refund=None, delay_seconds=0, now) -> UUID | None`, called inside the caller's `transaction.atomic()`; a duplicate returns `None`.
+- `deliver(event_id, timeout) -> bool` never raises and sends only if the row is still `pending`.
+- `try_inline(event_id) -> bool`, `sweep(now, batch_size=50) -> int`, `cancel_pending(*, saved_card) -> int`.
+- `sign(secret, timestamp, body) -> str` in `signing.py`.
+
+**Tasks 6 and 7 (`eph/payments/services.py`), used by Tasks 8 to 12:**
+- `create_payment(business_unit, CreatePaymentInput) -> (Payment, created: bool)`, `get_payment`, `get_payment_by_reference`, `payment_object(payment) -> dict`.
+- `apply_provider_status(payment_id, snapshot, source, now) -> UUID | None` (the outbox `event_id` to try inline).
+- `encode_id(prefix, uuid)` / `decode_id(prefix, str)` in `eph/api/ids.py`; `append_query(url, **params)` in `eph/api/redirects.py` (never re-encodes the existing query).
+
+**Task 10 (`eph/cards/services.py`), used by Task 11:** `get_or_create_customer`, `start_pay_and_save`, `get_chargeable_card`, `refresh_card_from_provider(card_id, source, now)`, `on_payment_succeeded`, `card_object`.
+
+## 6. omi-backend interfaces between tasks
+
+**Task 13 (Dev 2), used by Tasks 15 to 18:**
+- `PaymentGatewayPluginId.MAYA = "smop.payments.maya"` and `MayaPlugin`, registered in `PLUGINS`.
+- `routing.maya_gateway_for(user, gateway, channel_code) -> str | None` and `routing.is_maya_card_user(user) -> bool`.
+- `client.EphClient`: `create_payment(payload)`, `get_payment_by_reference(reference)`, `save_card(customer_ref, card_token, return_url)`, `delete_card(customer_ref, card_id)`. Bearer `EPH_API_KEY`, 10 s timeout. `EphUnavailable` for timeouts, connection errors and 5xx; `EphRejected(code, status)` for 4xx.
+- `client.amount_str(Decimal) -> str`: exactly 2 places; `Payment.total` has 3 places, so `1500.500` → `"1500.50"`, and a nonzero third decimal raises `ValueError` (never rounded).
+- `checkout.return_url_for(payment)` = `APP_BASE_URL` + the signed check-order URL from `XenditV3PaymentRequestMixin.get_loading_url`.
+
+**Task 14 (Marco), used by Task 15:** `saleor/payment/paid_notifications.py` with `PaidNotification` (protocol: `event`, `reference_id`, `payment_request_id`, `channel_code`, `outcome`), `create_order_once(...)`, `record_inactive_attempt(...)`, `handle_repeat(...)`. Xendit's behaviour is unchanged.
+
+**Task 15 (Marco), used by Task 17 and the staging requery:** `verify_callback`, `handle_payment_event(request, event_type, payment_obj)`, `write_card_copy(card_obj)`, `MayaPaidNotification`.
+
+**What omi-backend does with EPH's create reply** (Task 16 cards, Task 18 wallet):
+
+| EPH reply | omi-backend sends the shopper to |
+|---|---|
+| `redirect_url` set | that URL (Maya's 3DS or wallet page) |
+| `succeeded`, no `redirect_url` (saved card, path D) | the check-order loader |
+| `pending`, no `redirect_url`, or `EphUnavailable` (cards) | the check-order loader (the result is unknown; EPH finishes it) |
+| `failed`, `EphRejected`, a total with a nonzero third decimal, or `EphUnavailable` on a wallet payment (the shopper never reached Maya's page, so nothing was paid) | the failed page |
+
+check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded` or no `status` (every Xendit return) → the loader, as today.
+
+**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. They replace TS Section 4's `PAYMENT_SERVICE_*` names.
+
+## 7. Known staging work from the new gateway ID (not in the POC)
+
+- Webtool order filters CARD / EWALLET_PAYMAYA filter on `payments__gateway`, so Maya orders don't show under them.
+- `treasury-refund` accepts only the ewallet and direct_debit gateways.
+- Auto-refund on cancel and the manual-refund event key on `XENDIT_GATEWAY`.
+- MBOS refunds hardcode `processor=XENDIT` (`omi-finance-storeorder-sync`, `omi-finance-be`).
+- The omi-backend requery backstop needs a "late payment" flag in EPH's status API first; today a late payment reads as `succeeded` and would create an order.
+- Maya `VOIDED` / `REFUNDED` mapped to refund rows; a same-day alert route to Treasury before the 11:59 PM Manila void cutoff.
+
+The app is unaffected by the new gateway ID: it reads only `smopTransId`.
