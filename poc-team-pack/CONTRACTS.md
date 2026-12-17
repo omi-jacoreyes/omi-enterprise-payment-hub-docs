@@ -50,7 +50,7 @@ The payment object and card object shapes are in TS Section 2. They are the same
 
 ## 3. Callback: EPH → omi-backend
 
-- **URL:** the business unit's callback URL (locally `http://127.0.0.1:8000/api/payments/eph-callback`).
+- **URL:** the business unit's callback URL (locally `http://host.docker.internal:8000/api/payments/eph-callback`, because EPH runs in a container).
 - **Headers:** `X-Payment-Timestamp` (unix seconds) and `X-Payment-Signature` = hex HMAC-SHA256 of `f"{timestamp}."` + raw body, with the business unit's callback secret. The receiver rejects timestamps older than 300 s and compares with `hmac.compare_digest`.
 - **Body:** `{"event_id", "type", "occurred_at", "payment" | "card" | "refund": {object}}`.
 - **Types:** `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `card.saved`, `card.save_failed` (and `refund.*` only with Task 21).

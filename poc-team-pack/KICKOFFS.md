@@ -12,8 +12,9 @@ Each task says which step of the build ladder it uses: 2 = reuse what's in the r
 
 Ladder 6 (new repo), 3 for everything inside.
 
-- **Build:** `requirements*.txt` (exact `==` pins, Django 5.2.x latest patch), `pyproject.toml` (ruff, black, pytest settings), `Makefile` (`up`, `test`, `run`, `schema`, `lint`; see `LOCAL-SETUP.md`), `docker-compose.yml` (Postgres 16 on 5433), `.env.example` (names only), `.gitignore`, `README.md`, `GLOSSARY.md` and `docs/adr/0001-maya-payments-use-own-gateway-id.md` (the repo copies count from now on), `eph/settings.py`, `urls.py`, `asgi.py`, `lambda_handler.py` (`Mangum(get_asgi_application(), lifespan="off")`), `eph/api/errors.py` (`EphError(code, message, status)`, `eph_exception_handler`), `/healthz`, `/v1/schema/`, `/v1/docs/`.
+- **Build:** `requirements*.txt` (exact `==` pins, Django 5.2.x latest patch), `pyproject.toml` (ruff, black, pytest settings), `Makefile` (targets in `LOCAL-SETUP.md` Section 3), `Dockerfile` (`python:3.12-slim`), `.dockerignore` (`.env`, `.git`), `docker-compose.yml` (`db`, `app`, `scheduler`, `demo`, and `test` with no `env_file`; `app` and `scheduler` get `extra_hosts` for `host.docker.internal`; `db` uses trust auth on `127.0.0.1:5433`), `.env.example` (names only), `.gitignore`, `README.md`, `GLOSSARY.md` and `docs/adr/0001-maya-payments-use-own-gateway-id.md` (the repo copies count from now on), `eph/settings.py`, `urls.py`, `asgi.py`, `lambda_handler.py` (`Mangum(get_asgi_application(), lifespan="off")`), `eph/api/errors.py` (`EphError(code, message, status)`, `eph_exception_handler`), `/healthz`, `/v1/schema/`, `/v1/docs/`.
 - **Tests:** `test_healthz_returns_ok`, `test_eph_error_renders_code_and_message`, `test_drf_validation_error_uses_validation_error_code`, `test_not_authenticated_maps_to_unauthorized`, `test_lambda_handler_serves_healthz` (sample API Gateway v2 event from `tests/aws_events.py`).
+- **Then (human runs):** `make up` and open `http://127.0.0.1:8010/healthz` from the host, to prove the stack starts in one command.
 - **Commit:** `PRDV-24238 - Add EPH Project Skeleton`
 
 ### Task 2: Data model and constraints (Marco)
@@ -29,7 +30,7 @@ Ladder 4 (the DB carries the money and tenancy rules), 3 (`TextChoices`, `CheckC
 Ladder 3 (`hashlib`, `secrets`, `hmac.compare_digest`, DRF auth classes).
 
 - **Build:** `create_api_key` (returns `eph_<prefix>_<secret>` once, stores prefix + sha256), `authenticate_api_key`, `revoke_api_key`, `is_allowed_return_url`, `get_merchant_account`, `get_callback_secret` (`EPH_CALLBACK_SECRET_<ref>`), `BusinessUnitApiKeyAuthentication`, `IsBusinessUnit`, `business_unit_of(request)`, and the command `eph_create_business_unit` **(human runs it; it prints the key once)**.
-- **Watch:** the `--return-url` hosts must match omi-backend's `APP_BASE_URL` exactly (`127.0.0.1` is not `localhost`).
+- **Watch:** the `--return-url` hosts must match omi-backend's `APP_BASE_URL` exactly (`127.0.0.1` is not `localhost`). The `--callback-url` uses `host.docker.internal:8000`, because EPH calls it from its container (`LOCAL-SETUP.md` Section 5).
 - **Tests:** raw key stored nowhere, bearer key authenticates, revoked key rejected, two active keys both work, inactive business unit rejected, wrong secret with a valid prefix rejected, allowlist ignores the query and matches the path, other host/scheme/port/fragment rejected, default merchant account used when no code is given.
 - **Commit:** `PRDV-24238 - Add Business Unit API Key Auth`
 
@@ -194,8 +195,8 @@ Moved to staging. Locally, EPH's requery (Task 9) and outbox (Task 5) cover the 
 
 Ladder 6. A throwaway static page in the EPH repo's `demo/`, never deployed.
 
-- **Page:** served with `python3 -m http.server 8090 --directory demo`. Keys and passwords are typed at demo time into password fields and never saved. Steps: log in (`tokenCreate`), create the payment (`checkoutPaymentCreate` for a checkout prepared beforehand), tokenize at Maya with the Vault public key (fallback: tokenize with curl and paste the token), pay a new card, pay with a saved card, save a card only (`saveMayaCard`), list and remove (`me { creditCards }`, `deleteCreditCard`), Maya Wallet (signature, then the `xendit-checkout` URL).
-- **Runbook** (`DEMO.md` in this pack): start order, env checklist (names only; the return URL host matches `APP_BASE_URL`), the demo script, reset steps.
+- **Page:** served by the compose `demo` service on `http://127.0.0.1:8090`. Keys and passwords are typed at demo time into password fields and never saved. Steps: log in (`tokenCreate`), create the payment (`checkoutPaymentCreate` for a checkout prepared beforehand), tokenize at Maya with the Vault public key (fallback: tokenize with curl and paste the token), pay a new card, pay with a saved card, save a card only (`saveMayaCard`), list and remove (`me { creditCards }`, `deleteCreditCard`), Maya Wallet (signature, then the `xendit-checkout` URL).
+- **Runbook** (`DEMO.md` in this pack): start order (omi-backend, then EPH `make up`), env checklist (names only; the return URL host matches `APP_BASE_URL`; omi-backend's `ALLOWED_HOSTS` includes `host.docker.internal`), the demo script, reset steps (`make reset`).
 - **Run-through (human runs):** every demo scenario, the regression matrix (`TESTING.md` Section 5) and the AC4/AC5 checks (`TESTING.md` Section 4).
 - **Commit (EPH repo, `demo/` only):** `PRDV-24238 - Add Demo Card Test Page`
 

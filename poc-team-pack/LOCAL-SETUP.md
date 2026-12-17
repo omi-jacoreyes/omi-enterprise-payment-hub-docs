@@ -1,36 +1,47 @@
 # Local Setup
 
-EPH and omi-backend run side by side on your machine. Values never go in this repo: each dev keeps their own `.env` files, and Claude never reads them.
+EPH and omi-backend both run in Docker on your machine. Values never go in this repo: each dev keeps their own `.env` files, and Claude never reads them.
 
-## 1. Ports and wiring
+## 1. What runs where
 
-| What | Where | Port |
+| What | How | Address |
 |---|---|---|
-| EPH (Django, on the host) | `~/SCMC/omi-enterprise-payment-hub`, `make run` | `http://127.0.0.1:8010` |
-| EPH Postgres (Docker) | `make up` | `5433` (separate from the omi-backend / MBOS Postgres) |
-| omi-backend (Docker) | as today | `http://127.0.0.1:8000` |
-| Demo page | `python3 -m http.server 8090 --directory demo` | `http://127.0.0.1:8090` |
+| EPH `db` (Postgres 16) | EPH compose | `127.0.0.1:5433` (separate from the omi-backend / MBOS Postgres) |
+| EPH `app` (Django runserver, code mounted, reloads on save) | EPH compose | `http://127.0.0.1:8010` |
+| EPH `scheduler` (`eph_run_scheduled --loop 60`: requery and sweeper) | EPH compose | none |
+| EPH `demo` (the demo page, never deployed) | EPH compose | `http://127.0.0.1:8090` |
+| EPH `test` (pytest and manage commands; profile `tools`, no `.env`) | `make test` / `make manage` | none |
+| omi-backend | its own Docker setup, as today | `http://127.0.0.1:8000` |
 
-- omi-backend runs in Docker, so it reaches EPH at `EPH_BASE_URL=http://host.docker.internal:8010`.
-- EPH reaches omi-backend at `http://127.0.0.1:8000` (the callback URL).
-- **The return URL hosts must match exactly.** The business unit's return URL allowlist (set by `eph_create_business_unit`) and omi-backend's `APP_BASE_URL` must use the same scheme, host and port. `127.0.0.1` and `localhost` are different hosts, so a mismatch rejects every create with `return_url_not_allowed`.
+## 2. Wiring between the containers
 
-## 2. Make targets (EPH)
+- **omi-backend → EPH:** `EPH_BASE_URL=http://host.docker.internal:8010`.
+- **EPH → omi-backend:** `http://host.docker.internal:8000`. Inside a container, `127.0.0.1` is the container itself. The `app` and `scheduler` services set `extra_hosts: ["host.docker.internal:host-gateway"]`.
+- **omi-backend's `ALLOWED_HOSTS` must include `host.docker.internal`.** Its default is `localhost,127.0.0.1`, so without it omi-backend answers every EPH callback with 400. Set it in your local omi-backend env; there's no code change.
+- **EPH's `EPH_ALLOWED_HOSTS`** must include `host.docker.internal`, `127.0.0.1` and `localhost`.
+- **Browser-facing URLs stay on the host:** `EPH_PUBLIC_BASE_URL=http://127.0.0.1:8010` (Maya sends the shopper back there) and the return URLs on `http://127.0.0.1:8000`.
+- **The return URL hosts must match exactly.** The business unit's return URL allowlist and omi-backend's `APP_BASE_URL` must use the same scheme, host and port. `127.0.0.1` and `localhost` are different hosts, so a mismatch rejects every create with `return_url_not_allowed`.
+- The local `db` uses `POSTGRES_HOST_AUTH_METHOD=trust`, bound to `127.0.0.1` only, so there is no database password anywhere.
+
+## 3. Make targets (EPH)
 
 | Target | What | Who |
 |---|---|---|
-| `make up` | Start EPH Postgres | anyone |
-| `make test ARGS="…"` | `DATABASE_URL="$EPH_TEST_DATABASE_URL" venv/bin/pytest`. Never loads `.env`; `tests/conftest.py` sets test secrets with `secrets.token_hex` | anyone, Claude included |
-| `make run` | Loads `.env`, then runs the server on `127.0.0.1:8010` | **human only** |
-| `make schema` | Re-exports `openapi.yaml` | anyone |
-| `make lint` | ruff + black --check | anyone |
+| `make db` | Start only the database | anyone, Claude included |
+| `make test ARGS="…"` | `docker compose run --rm test pytest`. No `.env`: the `test` service generates `EPH_SECRET_KEY` at start, and `tests/conftest.py` sets test secrets with `secrets.token_hex` | anyone, Claude included |
+| `make manage ARGS="…"` | `python manage.py …` in the `test` service (`makemigrations`, `migrate`, …). No `.env` | anyone, Claude included |
+| `make schema` | Re-exports `openapi.yaml` | anyone, Claude included |
+| `make lint` | ruff + black --check in the `test` service | anyone, Claude included |
+| `make up` | Builds and starts `db`, `app`, `scheduler` and `demo`, with `.env` | **human only** |
+| `make logs` / `make down` | Follow logs / stop the stack | **human only** |
+| `make reset` | `docker compose down -v`: wipes the local EPH database (for a clean demo rehearsal) | **human only** |
 
-`EPH_TEST_DATABASE_URL` is set in your shell and points at a local test-only database role with no real password.
+Never run bare `python` or `pytest` on the host for EPH.
 
-## 3. Env var names
+## 4. Env var names
 
 **EPH `.env`** (copy `.env.example`; values are yours):
-- `EPH_SECRET_KEY`, `EPH_DEBUG`, `DATABASE_URL`, `EPH_DB_PASSWORD`, `EPH_ALLOWED_HOSTS`, `EPH_PUBLIC_BASE_URL` (`http://127.0.0.1:8010`)
+- `EPH_SECRET_KEY`, `EPH_DEBUG`, `DATABASE_URL` (`postgres://postgres@db:5432/eph`), `EPH_ALLOWED_HOSTS`, `EPH_PUBLIC_BASE_URL` (`http://127.0.0.1:8010`)
 - `EPH_MAYA_BASE_URL` (`https://pg-sandbox.paymaya.com`), `EPH_MAYA_WEBHOOK_IPS`
 - `EPH_MAYA_LOCAL_VAULT_PUBLIC_KEY`, `EPH_MAYA_LOCAL_VAULT_SECRET_KEY`, `EPH_MAYA_LOCAL_PWM_PUBLIC_KEY`, `EPH_MAYA_LOCAL_PWM_SECRET_KEY`, `EPH_MAYA_LOCAL_WEBHOOK_PUBLIC_KEY` (`LOCAL` is the merchant account's secret ref)
 - `EPH_CALLBACK_SECRET_SMOP` (must equal omi-backend's `EPH_CALLBACK_SECRET`)
@@ -38,14 +49,16 @@ EPH and omi-backend run side by side on your machine. Values never go in this re
 **omi-backend** (its env, as for other settings):
 - `EPH_BASE_URL`, `EPH_API_KEY` (printed once by `eph_create_business_unit`), `EPH_CALLBACK_SECRET`
 - `MAYA_ENABLED_USER_EMAILS` (your test shopper), `MAYA_ENABLED_CHANNELS` (`CARDS,PAYMAYA`)
+- `ALLOWED_HOSTS`: add `host.docker.internal`
 
-## 4. First run (human runs)
+## 5. First run (human runs)
 
-1. `make up`, then `venv/bin/python manage.py migrate` in EPH.
-2. Create the SMOP business unit and print its API key once:
+1. Start omi-backend as usual, with `host.docker.internal` added to `ALLOWED_HOSTS`.
+2. In EPH: `make up`, then `make manage ARGS="migrate"`.
+3. Create the SMOP business unit and print its API key once:
    ```bash
-   venv/bin/python manage.py eph_create_business_unit --code SMOP --name "SM Online" --callback-url http://127.0.0.1:8000/api/payments/eph-callback --return-url http://127.0.0.1:8000/api/payments/check-order --return-url http://127.0.0.1:8000/api/payments/eph-card-landing --callback-secret-ref SMOP --merchant-code LOCAL_SANDBOX --merchant-secret-ref LOCAL
+   docker compose exec app python manage.py eph_create_business_unit --code SMOP --name "SM Online" --callback-url http://host.docker.internal:8000/api/payments/eph-callback --return-url http://127.0.0.1:8000/api/payments/check-order --return-url http://127.0.0.1:8000/api/payments/eph-card-landing --callback-secret-ref SMOP --merchant-code LOCAL_SANDBOX --merchant-secret-ref LOCAL
    ```
-3. Put the key in omi-backend's `EPH_API_KEY` and restart omi-backend.
-4. `make run` in EPH, and in another terminal `venv/bin/python manage.py eph_run_scheduled --loop 60` (requery and sweeper).
-5. Check `http://127.0.0.1:8010/healthz` and `http://127.0.0.1:8010/v1/docs/`.
+   The callback URL uses `host.docker.internal` because EPH calls it from its container. The return URLs use `127.0.0.1` because the shopper's browser follows them.
+4. Put the key in omi-backend's `EPH_API_KEY` and restart omi-backend.
+5. Check `http://127.0.0.1:8010/healthz`, `http://127.0.0.1:8010/v1/docs/` and `http://127.0.0.1:8090`, and watch `make logs` for the scheduler's runs.

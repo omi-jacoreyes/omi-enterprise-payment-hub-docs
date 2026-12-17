@@ -86,7 +86,7 @@ The demo says plainly that real webhook delivery and retries, the IP allowlist o
 Repo gotchas:
 - omi-backend runs in Docker: `make pytest ARGS="…"`, `make makemigrations ARGS="…"`; never bare `python` / `pytest`. Dependency pins: edit `requirements.txt` and `pyproject.toml` by hand.
 - omi-backend URL patterns are unanchored regexes: new route names must not contain `checkout`, `completed` or `xendit`.
-- EPH: `make up`, `make test ARGS="…"`, `make schema` after any endpoint change (commit `openapi.yaml`).
+- EPH runs in Docker too: `make db`, `make test ARGS="…"`, `make manage ARGS="…"`, `make schema` after any endpoint change (commit `openapi.yaml`); never bare `python` / `pytest` on the host. `make up` / `down` / `reset` load `.env` and are human-only. EPH's containers reach omi-backend at `host.docker.internal:8000` (see `LOCAL-SETUP.md`).
 
 ## 6. Who does what, and when
 
