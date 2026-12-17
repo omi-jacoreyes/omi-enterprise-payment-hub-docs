@@ -10,6 +10,7 @@ Design documents and team packs for the **Enterprise Payment Hub (EPH)**. EPH is
 | `design/technical-specification.md` | Technical Specification: saved cards, API contract, data model, omi-backend changes | Source of the Confluence child page |
 | `design/diagrams/` | Architecture, "paid" sequence, refund/void sequence, data model (SVG source + PNG for Confluence) | Re-render the PNG whenever its SVG changes |
 | `poc-team-pack/` | The PRDV-24238 Maya POC team pack: how we build the local POC, task by task | Archived after the POC demo |
+| `postman/` | `EPH.postman_collection.json` (EPH API, a signed-callback request, omi-backend GraphQL calls for the Maya flows) and `EPH-local.postman_environment.json` (variable names; secret values empty) | Update it in the same PR as any endpoint change, like `openapi.yaml` |
 
 The glossary (`GLOSSARY.md`) and architecture decision records (`docs/adr/`) live in the **app repo**, `omi-enterprise-payment-hub`, next to the code they name.
 
@@ -21,6 +22,7 @@ The glossary (`GLOSSARY.md`) and architecture decision records (`docs/adr/`) liv
 - The `design/` pages are pasted into Confluence. Before you paste: no dates, no "the PO/SA decided" (state decisions impersonally), and "Section 5.4", never "§5.4". Dates and owners belong in the team pack and the Jira ticket.
 - **Never put secrets here:** no Maya keys, `.env` values, API keys, callback secrets or passwords, not even sandbox ones. Name env vars; never give their values.
 - Commercial figures (vendor costs, savings) stay out of this repo.
+- **Postman:** keys, tokens and secrets are variables (`{{eph_api_key}}`, `{{eph_callback_secret}}`, `{{maya_vault_public_key}}`, `{{smop_token}}`). Put your values in Postman's *current value* only, and keep the committed environment's secret variables empty. Before committing, open the exported JSON and check that every secret variable's `value` is `""`. Maya's test card numbers and 3DS passwords stay on Maya's Sandbox Credentials page: use `{{test_card_number}}`, never the number.
 
 ## Starting a Claude session for a POC task
 
