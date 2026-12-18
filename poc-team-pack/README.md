@@ -93,7 +93,7 @@ The demo says plainly that real webhook delivery and retries, the IP allowlist o
 7. Never push, merge to shared branches, open PRs, or touch staging/UAT/prod without the lead's go-ahead.
 8. **Maya keys are never read, printed, logged or stored by Claude or a subagent.** Each dev puts them in their own `.env`. Steps that need live keys are marked **(human runs)**. `make test` never loads `.env`.
 9. **Atomic commits, so the PR reads like a story.** One commit = one complete change with its tests; refactors and moves apart from behavior; ordered model/migration → logic → API → UI. Fold fixes into their commit before the first push; after that, add new commits and never rewrite history. No squash-merge. Details in `claude/eph-CLAUDE.md`.
-10. **Docs are part of "done".** Before a task is done, the same session updates the docs it affects in the docs repo (table in its `CLAUDE.md`: decisions, contracts, design, POC results, setup), commits them there, and lists those commits in the PR.
+10. **Docs are part of "done".** Before a task is done, the same session updates the docs it affects in the docs repo (table in its `CLAUDE.md`: decisions, contracts, design, POC results, setup), commits them on a `docs/PRDV-XXXXX-<topic>` branch, and Claude hands the dev the push command and PR link; the dev opens the docs PR with the other dev as reviewer, so both of you see new docs. Never commit to the docs repo's `main` directly. The code PR links the docs PR.
 
 Repo gotchas:
 - omi-backend runs in Docker: `make pytest ARGS="…"`, `make makemigrations ARGS="…"`; never bare `python` / `pytest`. Dependency pins: edit `requirements.txt` and `pyproject.toml` by hand.

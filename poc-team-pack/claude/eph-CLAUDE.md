@@ -44,7 +44,15 @@ PRDV-24238 - Apply Maya Status On Shopper Return
 
 ## Keep the docs current
 
-Docs are part of "done". Before calling a task done, update the docs it affects in `../omi-enterprise-payment-hub-docs`, commit them there (`PRDV-XXXXX - Update <Doc> For <What>`), and list those commits in the PR description.
+Docs are part of "done". Before calling a task done, update the docs it affects in `../omi-enterprise-payment-hub-docs`, commit them there on a `docs/PRDV-XXXXX-<topic>` branch (pull `main` first; for example `docs/PRDV-24238-task-13-results`) with `PRDV-XXXXX - Update <Doc> For <What>`, and link the docs PR in the code PR description. Never commit to the docs repo's `main`. The dev pushes the branch and opens the docs PR with the other dev as reviewer; Claude never pushes or opens PRs.
+
+**After committing, Claude ends with the hand-back:** the ready-to-run push command and the PR link, filled in for this branch, so the dev only runs one command and clicks once:
+
+```bash
+git -C ../omi-enterprise-payment-hub-docs push -u origin docs/PRDV-XXXXX-<topic>
+```
+
+PR link: `https://github.com/omi-jacoreyes/omi-enterprise-payment-hub-docs/compare/main...docs/PRDV-XXXXX-<topic>?expand=1`, with the PR title (same as the commit) and the reviewer (the other dev). If the dev has `gh` installed and logged in, give `gh pr create --repo omi-jacoreyes/omi-enterprise-payment-hub-docs --base main --head docs/PRDV-XXXXX-<topic> --title "<commit message>" --reviewer <other dev's GitHub username>` instead of the link. Claude never runs these itself.
 
 | When this happens | Update (in the docs repo unless noted) |
 |---|---|
