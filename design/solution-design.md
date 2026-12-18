@@ -14,7 +14,7 @@ Build details (saved cards in detail, API contract, data model, changes in omi-b
 | omi-backend keeps | Orders. EPH tells it "paid" through a signed HTTPS callback, backed by a status API. omi-backend creates the order once, using the same rules as today's Xendit V3 flow, including abandoned payment attempts, and copies the result onto its existing Payment row, so **MBOS keeps reading omi-backend only**. |
 | Hosting | AWS Lambda behind API Gateway, PostgreSQL on RDS, Maya keys in Secrets Manager, alerts through CloudWatch and SNS. |
 | POC scope | Maya Wallet, one-time card payments and saved cards (Maya Vault). Saved cards are in, because the SMOne app needs them. Refunds are tried through the service API if Maya sends its refund API in time. |
-| POC path | Built and demoed locally first, then a staging smoke test, then the SMOne app team integrates on staging. |
+| POC path | A local demo of card with 3DS and Maya Wallet first, then the rest of the build, deployed to staging as it lands. A tech discussion with the SMOne app team on how the app consumes it, then the app team integrates on staging. |
 | Decided | The SMOne app team builds the card screens, and the app tokenizes cards with Maya's public key (Section 7). We build and demo the backend, then hand the app team the app integration spec (Technical Specification, Section 2). |
 | Decision needed | The web framework. We recommend Django + Django REST Framework (DRF) with drf-spectacular (Section 10). |
 | Decision needed: Finance | Which settlement report column to reconcile on: **"Merchant RRN"** (likely our `smop_trans_id`, to confirm with Maya) or Maya's "Transaction Reference Number". We propose Merchant RRN, so `gateway_trans_id` keeps today's meaning (Section 11). |
@@ -118,8 +118,8 @@ There are four paths to the same result. Whichever arrives first wins; the other
    - Maya redirects the shopper to the service's `/return`.
    - The service asks Maya for the status, saves it the same way, and tries the callback.
    - It then redirects the shopper to omi-backend's signed check-order URL with `status` added.
-   - On success, check-order waits for the order (3 checks, 5 seconds apart, as today) and then shows the completed page. On any other status, it goes straight to `completed?status=failed`.
-   - check-order re-checks the payment itself and doesn't trust the `status` parameter.
+   - On success or `pending`, check-order waits for the order (3 checks, 5 seconds apart, as today) and then shows the completed page. On `failed`, `expired` or `cancelled`, it goes straight to `completed?status=failed`.
+   - The `status` parameter only picks the page; only the signed callback creates an order.
 3. **(C) Sweeper and requery.**
    - Every minute, the sweeper resends outbox rows that failed.
    - The requery asks Maya about payments pending longer than 5 minutes, until Maya says they are final.
@@ -137,7 +137,7 @@ There are four paths to the same result. Whichever arrives first wins; the other
 3. **Otherwise:** lock the row (`select_for_update` inside `transaction.atomic()`), check `order_id` again, create the order with `perform_complete_checkout`, and copy the result fields (Technical Specification, Section 4).
 4. **`payment.succeeded_late`:** create no order; record it for a Treasury refund.
 
-omi-backend replies 2xx in all four cases, so the outbox doesn't keep retrying. The row lock and the order check stop doubles, so omi-backend needs no separate `event_id` table.
+omi-backend replies 2xx in all four cases, so the outbox doesn't keep retrying. If creating the order fails, it replies 500, so the outbox retries. The row lock and the order check stop doubles, so omi-backend needs no separate `event_id` table.
 
 ### 5.3 Refund or void
 
@@ -172,7 +172,8 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 **In the POC,** because the SMOne app needs it. Saved Xendit cards aren't imported, so shoppers add their cards again on Maya. The full design is in Technical Specification, Section 1.
 
 - **Card entry:** the SMOne app team builds the card screens and tokenizes cards with Maya's public key, so only a single-use token reaches omi-backend and the service (PCI SAQ A-EP, Section 7). For the demo, a throwaway test page stands in for the app and calls our real endpoints.
-- **Flows:** save a card only (Maya charges ₱10 to verify the card and voids it the same day), pay and save, pay with a saved card, and remove a card. A repeat payment with a saved card usually skips 3DS, so its result comes back in the create response (Section 5.2, path D).
+- **Flows:** save a card only (Maya charges ₱10 to verify the card and voids it the same day), pay and save, pay with a saved card, and remove a card. 3DS and CVC re-entry stay off on repeat saved-card payments, so the result comes back in the create response (Section 5.2, path D).
+- **One merchant account:** SMOP uses one Maya merchant account for both General Merchandise and Food & Beverage, so a shopper's saved card works on both.
 - **Verification:** Maya sends no card webhook, so the service learns a card's state from its card return route and the card requery.
 - **Who may use a card:** only its owner. omi-backend checks the logged-in user, and the service checks the shopper's `customer_ref`.
 - **What the app shows:** the app keeps its existing card list. omi-backend keeps a display copy of Maya cards, written only by the service's `card.saved` callback.
@@ -222,7 +223,7 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 - **Card data (PCI):**
   - Card numbers and expiry go from the SMOne app straight to Maya's tokenization; only the single-use token reaches omi-backend and the service.
   - A card form in the app puts SM in SAQ A-EP.
-  - CVC re-entry on repeat payments would pass the CVC through our servers, so Maya is asked to keep it off (Section 11).
+  - CVC re-entry on repeat payments would pass the CVC through our servers, so it stays off (Section 11).
 - **Saved cards:** charged only for the owning `customer_ref` and the logged-in user (Section 5.4).
 - **Isolation:** every query is filtered by the API key's business unit.
 - **Logs and stored data:** payment and reference IDs only in logs; no card data, keys or full customer details. Full card numbers and CVC are never stored. Provider payloads are stored with an allowlist of fields (IDs, status, amounts, masked card, times), so buyer contact details aren't kept.
@@ -239,8 +240,8 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 | Paid abandoned attempt, second payment for a paid order, or payment after Maya expired it | No order; recorded for a Treasury refund (Section 5.2). A late payment also raises an alert. |
 | The service crashes after updating a payment | Status and outbox row were saved in one transaction, so the callback still goes out. |
 | Saved-card failures (abandoned card save, failed pay and save, repeated `card.saved`, another shopper's card, removal while the service is down) | Handled in the card flows; see Technical Specification, Section 1. |
-| EPH is down at checkout | omi-backend shows an error and the shopper retries, as a new attempt. |
-| Our call to Maya times out (create, saved cards included) | The pending row is already saved. Look the payment up at Maya by `requestReferenceNumber` first (Maya returns a list, since it doesn't enforce unique references), and create it again only if the list is empty. If Maya has two payments for one reference, alert and void the extra. |
+| EPH is down at checkout | For a card payment the result is unknown, so omi-backend shows the check-order loader and the requery and callback finish it. For a Maya Wallet payment the shopper never reached Maya's page, so omi-backend shows the failed page and the shopper retries as a new attempt. |
+| Our call to Maya times out or returns a 5xx (create, saved cards included) | The pending row is already saved. Look the payment up at Maya by `requestReferenceNumber` first (Maya returns a list, since it doesn't enforce unique references); only a result with the same amount and currency counts. Create it again only if the list is empty and the payment opens a Maya page (a new card with 3DS, or a wallet payment). A saved-card payment charges at once, so it is never created again; it stays pending until the requery finds it. If Maya has two payments for one reference, raise an alert; voiding the extra is manual until Maya's void API is available. |
 | Refund call times out | The refund stays `pending` and is looked up at Maya first (Section 5.3). Treasury sees it as pending, not failed. |
 | Database failover (Multi-AZ) | A short burst of errors; callers retry. |
 
@@ -255,19 +256,16 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 ## 9. Rollout
 
 1. **Local POC:** service, its database, omi-backend changes, local demo.
-2. **Staging:** smoke test with real Maya webhooks. The gates for this are:
-   - SM's own Maya sandbox account with the staging webhook URL registered
-   - DevOps' HTTP API, domain and role in place
-
-   If the account isn't ready, webhook tests move to UAT and staging relies on the return page and requery. **The SMOne app team integrates on staging.**
-3. **Rollback drill on staging, before UAT:**
+2. **Staging:** deployed while the build completes, on Maya's public sandbox keys. No webhook is registered on them, because they are shared, so staging relies on the return page and requery. Gate: DevOps' HTTP API, domain and role in place. Run-through and regression matrix on staging, then a tech discussion with the SMOne app team. **The SMOne app team integrates on staging.**
+3. **SM's own Maya account, before UAT:** staging switches to SM's own sandbox keys with the staging webhook URL registered, and real webhook delivery, Maya's retries and the IP allowlist are tested. If the account isn't ready, webhook tests move to UAT.
+4. **Rollback drill on staging, before UAT:**
    - flip the switch and restart
    - check that a pending Maya payment still completes
    - check that new checkouts go to Xendit
-4. **UAT**, then production in two phases:
+5. **UAT**, then production in two phases:
    - first behind `MAYA_ENABLED_USER_EMAILS` (internal users)
    - then opened per payment method with `MAYA_ENABLED_CHANNELS`
-5. **Xendit off** when its contract ends.
+6. **Xendit off** when its contract ends.
 
 **Rollback:**
 - Empty the allowlist (or the channel list) and omi-backend routes new payments back to Xendit.
@@ -288,7 +286,7 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 - Card payments through Maya Vault, with a demo test page standing in for the app's card form: one-time, pay and save, pay with a saved card, save a card only, remove a card (Section 5.4).
 - Return-page confirmation (payments and cards), card requery, status API, callback outbox and sweeper.
 - On omi-backend: the checkout branches, callback endpoint and order creation, including abandoned attempts.
-- Refunds and voids through the service API, **only if Maya sends its void and refund API docs before the app integration spec is due**. Otherwise they move to the staging phase.
+- Refunds and voids through the service API, **only if Maya sends its void and refund API docs by the build's halfway checkpoint**. Otherwise they move to the staging phase.
 
 **Tested locally without a public address:**
 - Webhook handling, by replaying Maya's sample payloads in automated tests: signature pass and fail, IP reject, duplicates and out-of-order delivery, late success, and the outbox row written in the same transaction.
@@ -305,12 +303,12 @@ The plan assumes **2 developers**; with one, Maya Wallet follows cards and the d
 | Phase | Step |
 |---|---|
 | Review | This review |
-| Requests | DevOps request, with a confirmed staging ready date. Confirm the SMOne app team's integration date. Follow up Maya on the settlement report questions (Section 11) |
-| Build, part 1 | Service skeleton, its database, business-unit auth, cards through Maya Vault (one-time, pay and save, saved card); second developer on Maya Wallet. **App integration spec (omi-backend ↔ SMOne app), including saved cards, at the end of this part** |
-| Build, part 2 | omi-backend side (Technical Specification, Section 4), demo test page for cards, save a card only, outbox and sweeper, status API, refunds if Maya's API arrived, failure and replay tests |
-| Run-through | Full local run-through, regression matrix, local demo |
-| Staging | Staging smoke test with real webhooks, rollback drill |
-| Integration | SMOne app team integrates |
+| Requests | DevOps request before the build starts, covering the staging AWS setup, so staging is ready while the build completes. Confirm the SMOne app team's session date. Follow up Maya on the settlement report questions (Section 11) |
+| Demo slice | Service skeleton, its database, business-unit auth, card with 3DS and Maya Wallet end to end: the omi-backend checkout branches, the callback and the order created once, the status API and Swagger. Tests that guard money first. Local leadership demo |
+| Complete the build | Pay and save, pay with a saved card, save a card only, list and remove. Maya webhook endpoint, requery, outbox sweeper, the remaining failure and replay tests, refunds if Maya's API arrived. **App integration spec (omi-backend ↔ SMOne app), including saved cards** |
+| Staging | Deployed while the build completes, on Maya's public sandbox keys. Run-through, regression matrix and rollback drill on staging |
+| App integration | Tech discussion with the SMOne app team on how the app consumes the flows; the spec is sent ahead. Then the app team integrates on staging |
+| SM's own Maya account | Staging switches to SM's sandbox keys and registers webhooks; real webhook delivery tested before UAT |
 
 The staging start depends on the ready date DevOps confirms.
 
@@ -334,13 +332,12 @@ Lighter alternative: Django Ninja, which writes endpoints as typed functions and
 | Maya's void and refund API for Vault and Checkout, and whether QR Ph refunds have any API | Maya | Confirmed gap: only the P3 platform's refund and void are public. Maya's docs list QR Ph refunds as manual |
 | Do Maya's create, void and refund calls accept an idempotency key, can we list a payment's refunds, and can we look up a void or refund by our own reference number? | Maya | Maya's docs say `requestReferenceNumber` is not enforced as unique; refund lookup by our reference is assumed in Section 5.3 |
 | How long payment, refund and event rows are kept | Finance | Not decided |
-| Is 3DS required on repeat saved-card payments for our account, and will Maya keep CVC re-entry **off**? CVC re-entry would put the CVC through our servers; if Maya needs it on, what happens to saved-card payments is a product decision | Maya, then Product | Maya's docs: both off by default, Maya can turn either on per merchant, and CVC re-entry sends `card.cvc` in a server-side call |
+| Can SM's merchant account keep 3DS and CVC re-entry **off** on repeat saved-card payments? | Maya | Decided: both off if Maya allows it. Maya's docs: both off by default, and Maya can turn either on per merchant. If Maya requires CVC, it would pass through our servers in a server-side call (`card.cvc`), and saved cards go back to Product |
 | Do Maya Wallet payments return `receiptNumber` and `approvalCode` like Vault cards, and accept `_` in the reference? | Us, in sandbox | Maya's schema documents `approvalCode` and `receiptNo` "for card and PayMaya Account payments"; a top-level `receiptNumber` for wallet payments is unconfirmed. Underscores are confirmed for Vault cards (sandbox). Vault sandbox keys return `K007` (key scope) on Pay with Maya; Maya publishes separate public Pay with Maya sandbox keys, so both are checked with those |
 | Does Retrieve Card return the card's expiry? | Us, in sandbox | Maya's Create Card response has no expiry; Retrieve Card not checked yet |
 | Do the ₱10 card-verification voids appear in the settlement report? | Maya, then Finance | Inferred that a same-day void doesn't reach settlement; asked with the Merchant RRN question |
 | Wording for the ₱10 card-verification charge in the app | Product | Confirmed from Maya's docs for the save-a-card-only flow |
 | Will Finance reconcile on the report's "Merchant RRN" (our `smop_trans_id`, no change to `gateway_trans_id`) instead of "Transaction Reference Number" (Maya's ID)? | Finance, Maya | Finance's sample report has Merchant RRN, Transaction Reference Number and Acquirer Reference Number columns. Merchant RRN = our `requestReferenceNumber` is inferred from the name, not confirmed. If Finance keeps Transaction Reference Number, ask Maya whether it is `id` or `receipt.transactionId` (both stored). The sample rows look like in-store terminal sales, so also ask Maya whether online Vault payments land in the same report with our reference as Merchant RRN, and whether voids and refunds appear as their own rows with the refund's reference |
-| One merchant account or two (GM and F&B, like our two Xendit sub-accounts)? | Product, Finance, Maya | Maya asked SM for one "designated merchant account"; coverage not decided. Maya doesn't split one payment across accounts, so with two accounts each payment goes whole to one account, as with Xendit today; saved cards would also be per account. The data model handles either: customers and saved cards belong to one account, and the API's optional `merchant_account` code picks it (inferred until decided) |
 | Our own sandbox keys, UAT test cases, Maya's full mock-card list (decline, expired, failed verification), and separate sandbox accounts for staging and UAT (one account means only one environment gets webhooks) | Product, Maya | Waiting on SM naming the merchant account. Maya's public sandbox page lists 6 cards, none labelled for failures |
 | How the app gets Maya's public key: an omi-backend config endpoint or the app's own config | SMOne app team, us | Needed for the app integration spec. PCI: the card form in the app is SAQ A-EP; ask security whether SM has a current SAQ A-EP (today's Xendit card page is served by omi-backend) |
 | Can Maya Checkout, or another page Maya hosts, save a card to a Vault customer? | Maya | Not needed for the POC (the app team builds the card form, and the demo uses a test page). Worth knowing later, because Maya's hosted page would be SAQ A |

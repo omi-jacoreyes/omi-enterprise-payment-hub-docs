@@ -19,7 +19,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 |---|---|
 | Save a card only | The app sends a card token to a new omi-backend save-card endpoint. omi-backend sends it to the service, which creates the Maya customer if this shopper has none, links the card with a service-generated reference, and returns Maya's 3DS page. Maya charges ₱10 to verify the card and voids it the same day. Maya sends the shopper back to the service's card return route (below). |
 | Pay and save | A card payment with "save this card". Maya links the card before the payment, and the payment's own 3DS verifies it, so there is no ₱10 charge. After the payment succeeds, the service reads the card from Maya and sends `card.saved` only if it is `VERIFIED`. If the payment fails, no `card.saved` is sent and nothing shows in the app. The unverified card at Maya can't be charged; cleaning it up at Maya is a later improvement. |
-| Pay with a saved card | omi-backend sends the saved card's ID with the shopper's `customer_ref`. By default Maya asks for 3DS only on a card's first payment, so the result usually comes back in the create response (Solution Design, Section 5.2 path D). If Maya turns on 3DS for repeat payments, it is a redirect like any other. CVC re-entry must stay off (Solution Design, Section 11). |
+| Pay with a saved card | omi-backend sends the saved card's ID with the shopper's `customer_ref`. 3DS and CVC re-entry stay off on repeat payments (Solution Design, Section 11), so the result comes back in the create response (Solution Design, Section 5.2 path D). If Maya ever requires 3DS, it is a redirect like any other. |
 | Remove a card | omi-backend asks the service to delete it; Maya's card token stops working. |
 
 **How the service learns a card is verified.** Maya sends no card webhook, and the payment paths in Solution Design, Section 5.2 don't cover cards. So:
@@ -65,7 +65,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
   - Refunds: they need an `Idempotency-Key`, with the same behaviour.
 - **Amounts:** decimal strings in pesos (`"1500.50"`), currency `PHP`.
 - **IDs:** UUIDs with a type prefix (`pay_…`, `card_…`), so the unauthenticated return URLs can't be guessed.
-- **Merchant account:** payment and card calls may pass a `merchant_account` code; without it, the business unit's default account is used.
+- **Merchant account:** payment and card calls may pass a `merchant_account_code`; without it, the business unit's default account is used.
 - **`metadata`:** up to 8 KB, and no personal data.
 - **Errors:** JSON `{"code": "...", "message": "..."}`.
 
@@ -118,7 +118,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 - The receiver rejects timestamps older than 5 minutes and replies 2xx once it has handled the event, even when it was a duplicate.
 - Event types: `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `refund.succeeded`, `refund.failed`, `card.saved`, `card.save_failed`. omi-backend dispatches on `type`: payment events go through the Solution Design, Section 5.2 branch order; card events write or skip the display copy (Section 1) and need no Payment row.
 
-**Return URL check:** `return_url` must match a per-business-unit allowlist on scheme, host and path. The query string changes per payment, so it isn't part of the match.
+**Return URL check:** `return_url` must match a per-business-unit allowlist on scheme, host, port and path. The query string changes per payment, so it isn't part of the match.
 
 ### omi-backend ↔ SMOne app (app integration spec)
 
@@ -227,12 +227,12 @@ Any other change is logged in `payment_event` and ignored. For omi-backend, `cha
 - Maya's fee model. MBOS hardcodes a card gateway fee.
 
 **New omi-backend settings** (one DevOps request):
-- `PAYMENT_SERVICE_BASE_URL`
-- `PAYMENT_SERVICE_API_KEY`
-- `PAYMENT_SERVICE_CALLBACK_SECRET`
+- `EPH_BASE_URL`
+- `EPH_API_KEY`
+- `EPH_CALLBACK_SECRET`
 - `MAYA_ENABLED_USER_EMAILS`
 - `MAYA_ENABLED_CHANNELS` (for the per-method rollout)
-- `MAYA_PUBLIC_KEY`, only if omi-backend gives the app Maya's publishable key (decided in the app integration spec; one per merchant account if there are two)
+- `MAYA_PUBLIC_KEY`, only if omi-backend gives the app Maya's publishable key (decided in the app integration spec; SMOP has one Maya merchant account)
 
 Maya's secret keys never go to omi-backend.
 
