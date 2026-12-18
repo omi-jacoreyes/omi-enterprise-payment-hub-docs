@@ -18,7 +18,7 @@ The glossary (`GLOSSARY.md`) and architecture decision records (`docs/adr/`) liv
 ## How changes are made
 
 - **This repo is the source of truth.** Earlier copies outside it (local files, Confluence drafts, files sent in chat) are out of date as soon as this repo changes.
-- Change docs through a pull request to `main`, like code. Keep each PR to one topic.
+- **Docs reach `main` only through a PR from a `docs/PRDV-XXXXX-<topic>` branch** (for example `docs/PRDV-24238-task-13-results`; the topic keeps two devs' open docs PRs apart). Pull `main` first, branch, and commit (`PRDV-XXXXX - Update <Doc> For <What>`). The dev pushes the branch and opens the PR, titled like the commit, with the other dev as reviewer, so both devs see every new decision, contract change and result. Claude creates the branch and commits but never pushes or opens the PR. One topic per PR, merged without squashing; a change to `CONTRACTS.md` Sections 2, 3 or 6 waits for the other dev's approval. Never commit to `main` directly.
 - Commit messages are one line: `PRDV-XXXXX - Title Case Present-Tense Description`. No trailers and no AI mention.
 - The `design/` pages are pasted into Confluence. Before you paste: no dates, no "the PO/SA decided" (state decisions impersonally), and "Section 5.4", never "§5.4". Dates and owners belong in the team pack and the Jira ticket.
 - **Never put secrets here:** no Maya keys, `.env` values, API keys, callback secrets or passwords, not even sandbox ones. Name env vars; never give their values.
