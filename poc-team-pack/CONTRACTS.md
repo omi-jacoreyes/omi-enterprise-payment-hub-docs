@@ -6,12 +6,13 @@ What each task depends on and what it must deliver. If you need to change a name
 
 | Repo | Branch | Who | Notes |
 |---|---|---|---|
-| `omi-enterprise-payment-hub` (EPH, new) | `feature/PRDV-24238` | Jaco; Kazuya for Task 5 | `git init -b main`, one empty initial commit, then the feature branch. Migrations live on the feature branch (the new repo has no `migrations` branch). |
-| `omi-enterprise-payment-hub` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 4; rebase on Tasks 6 and 7 before wiring Task 12. Jaco merges it back locally. |
-| `omi-backend` | `feature/PRDV-24238` from `main` | Kazuya (Task 13), Jaco (Tasks 14 to 16) | Task 13 must be here **by Jan 8**. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
-| `omi-backend` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 13, for Tasks 18 and 17. Jaco merges it back locally. |
+| `omi-enterprise-payment-hub` (EPH) | `feature/PRDV-24238` | Jaco | Task 1: clone [sm-omi/omi-enterprise-payment-hub](https://github.com/sm-omi/omi-enterprise-payment-hub) (empty), one empty initial commit on `main`, then the feature branch. Migrations live on the feature branch (the new repo has no `migrations` branch). |
+| `omi-enterprise-payment-hub` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 4 (client part); rebase on Tasks 6 and 7 before wiring Task 12. PR into `feature/PRDV-24238`, reviewed by Jaco. |
+| `omi-enterprise-payment-hub` | `feature/PRDV-24238-safety-nets` | Kazuya | From `feature/PRDV-24238` after the demo slice, for Tasks 8, 9 and 5b. PR into `feature/PRDV-24238`, reviewed by Jaco. |
+| `omi-backend` | `feature/PRDV-24238` from `main` | Kazuya (Tasks 13 to 16) | Jaco reviews and pulls it for integration on Jan 6. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
+| `omi-backend` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 16, for Tasks 18 and 17; merged back after Jaco's review. |
 
-Until DevOps creates the repos under `sm-omi`, Jaco shares them as a `git bundle`.
+Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https://github.com/sm-omi/omi-enterprise-payment-hub), docs at [omi-jacoreyes/omi-enterprise-payment-hub-docs](https://github.com/omi-jacoreyes/omi-enterprise-payment-hub-docs) (Jaco adds Kazuya as a collaborator). Each dev pushes their own branches; Claude never pushes. A task branch reaches the shared feature branch through a PR the other dev reviews, merged without squashing. omi-backend is the shared production repo: Kazuya pushes its branches on Jaco's go-ahead.
 
 **Shared files, one owner per part:**
 - `eph/providers/maya/provider.py`: `create` dispatches by method to `_create_card` (Task 4), `_create_saved_card` (Task 10) and `_create_wallet` (Task 12). Key choice (Vault or Pay with Maya) lives in `get_status` / `find_by_reference`.
@@ -51,7 +52,7 @@ The payment object and card object shapes are in TS Section 2. They are the same
 ## 3. Callback: EPH → omi-backend
 
 - **URL:** the business unit's callback URL (locally `http://host.docker.internal:8000/api/payments/eph-callback`, because EPH runs in a container).
-- **Headers:** `X-Payment-Timestamp` (unix seconds) and `X-Payment-Signature` = hex HMAC-SHA256 of `f"{timestamp}."` + raw body, with the business unit's callback secret. The receiver rejects timestamps older than 300 s and compares with `hmac.compare_digest`.
+- **Headers:** `X-Payment-Timestamp` (unix seconds) and `X-Payment-Signature` = hex HMAC-SHA256 of `f"{timestamp}."` + raw body, with the business unit's callback secret. EPH takes the timestamp and signs when it sends, on every attempt (inline or sweeper); the outbox row never stores headers or a signature. The receiver rejects timestamps older than 300 s and compares with `hmac.compare_digest`.
 - **Body:** `{"event_id", "type", "occurred_at", "payment" | "card" | "refund": {object}}`.
 - **Types:** `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `card.saved`, `card.save_failed` (and `refund.*` only with Task 21).
 - **Delivery:** an outbox row is written in the same transaction as the status change. EPH tries it inline (2 s), and the sweeper retries due rows with backoff `1, 2, 4, 8, 15, 30, 60, 60, 60, 60` minutes, 10 attempts, then marks it `dead` and logs `EPH-ALERT callback dead event_id=<id>`. Webhook and return rows start 60 s out; API and requery rows are due at once.
@@ -80,7 +81,7 @@ Card states: `PREVERIFICATION` → `preverification`, `VERIFYING` → `verifying
 
 `apply_provider_status` (Task 7) is the single locked write path that the webhook, return, requery and create (path D) all use:
 1. Reference, amount or currency differ from our row → audit event, `EPH-ALERT snapshot mismatch`, no change.
-2. No status change → nothing.
+2. Maya's status maps to no EPH status (the snapshot's status is `None`) → nothing, no event row.
 3. `succeeded` again with a different Maya payment ID → audit event, `EPH-ALERT duplicate provider payment`, no change.
 4. Allowed: `pending → succeeded | failed | cancelled | expired`, and `expired | failed | cancelled → succeeded` (sends `payment.succeeded_late`). Anything else is audited and ignored.
 
@@ -96,10 +97,10 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `PaymentProvider` protocol: `create`, `get_status(merchant_account, method, provider_payment_id)`, `find_by_reference(merchant_account, method, reference) -> list`, `verify_webhook`, `create_customer`, `link_card`, `get_card`, `delete_card`. `get_provider(merchant_account)`.
 - `credentials.maya_keys(merchant_account, "vault" | "pwm")` reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_{PUBLIC|SECRET}_KEY`.
 
-**Task 5 (`eph/callbacks/services.py`):**
-- `enqueue(business_unit, type, object_key, object_payload, *, payment=None, saved_card=None, refund=None, delay_seconds=0, now) -> UUID | None`, called inside the caller's `transaction.atomic()`; a duplicate returns `None`.
+**Task 5 (`eph/callbacks/services.py`): Task 5a (Jaco) builds `sign`, `enqueue`, `deliver`, `try_inline` and `cancel_pending`; Task 5b (Kazuya) builds `sweep`.**
+- `enqueue(business_unit, type, object_key, object_payload, *, payment=None, saved_card=None, refund=None, delay_seconds=0, now) -> UUID | None`, called inside the caller's `transaction.atomic()`; a duplicate returns `None`. `object_key` is `"payment"`, `"card"` or `"refund"`, the body key in Section 3.
 - `deliver(event_id, timeout) -> bool` never raises and sends only if the row is still `pending`.
-- `try_inline(event_id) -> bool`, `sweep(now, batch_size=50) -> int`, `cancel_pending(*, saved_card) -> int`.
+- `try_inline(event_id) -> bool` = `deliver(event_id, timeout=2.0)`: a failure stores only `last_error` (`attempts` and `next_attempt_at` change only in `sweep`). `sweep(now, batch_size=50) -> int`. `cancel_pending(*, saved_card) -> int` marks that card's `pending` rows `dead` (there is no `cancelled` status).
 - `sign(secret, timestamp, body) -> str` in `signing.py`.
 
 **Tasks 6 and 7 (`eph/payments/services.py`), used by Tasks 8 to 12:**
@@ -116,9 +117,9 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `routing.maya_gateway_for(user, gateway, channel_code) -> str | None` and `routing.is_maya_card_user(user) -> bool`.
 - `client.EphClient`: `create_payment(payload)`, `get_payment_by_reference(reference)`, `save_card(customer_ref, card_token, return_url)`, `delete_card(customer_ref, card_id)`. Bearer `EPH_API_KEY`, 10 s timeout. `EphUnavailable` for timeouts, connection errors and 5xx; `EphRejected(code, status)` for 4xx.
 - `client.amount_str(Decimal) -> str`: exactly 2 places; `Payment.total` has 3 places, so `1500.500` → `"1500.50"`, and a nonzero third decimal raises `ValueError` (never rounded).
-- `checkout.return_url_for(payment)` = `APP_BASE_URL` + the signed check-order URL from `XenditV3PaymentRequestMixin.get_loading_url`.
+- `checkout.return_url_for(payment)` = `APP_BASE_URL` + the signed check-order URL from `XenditV3PaymentRequestMixin.get_loading_url`. Import the mixin inside `return_url_for`, not at the top of `checkout.py`: `views/main.py` (Task 16) and `views/xendit.py` (Task 18) import `checkout.py`, and `views/xendit.py` already imports `views/main.py`.
 
-**Task 14 (Jaco), used by Task 15:** `saleor/payment/paid_notifications.py` with `PaidNotification` (protocol: `event`, `reference_id`, `payment_request_id`, `channel_code`, `outcome`), `create_order_once(...)`, `record_inactive_attempt(...)`, `handle_repeat(...)`. Xendit's behaviour is unchanged.
+**Task 14 (Kazuya), used by Task 15:** `saleor/payment/paid_notifications.py` with `PaidNotification` (protocol: `event`, `reference_id`, `payment_request_id`, `channel_code`, `outcome`), `create_order_once(...)`, `record_inactive_attempt(...)`, `handle_repeat(...)`. Xendit's behaviour is unchanged.
 
 **Task 15 (Jaco), used by Task 17 and the staging requery:** `verify_callback`, `handle_payment_event(request, event_type, payment_obj)`, `write_card_copy(card_obj)`, `MayaPaidNotification`.
 
@@ -133,7 +134,7 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 
 check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded` or no `status` (every Xendit return) → the loader, as today.
 
-**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. They replace TS Section 4's `PAYMENT_SERVICE_*` names.
+**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4.
 
 ## 7. Known staging work from the new gateway ID (not in the POC)
 

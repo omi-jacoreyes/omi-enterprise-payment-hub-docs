@@ -10,7 +10,7 @@ Hard rule: never `TransactionTestCase` or `django_db(transaction=True)`, in omi-
 
 Other rules:
 - Generate every key and secret at runtime: `monkeypatch.setenv("EPH_MAYA_LOCAL_VAULT_SECRET_KEY", secrets.token_hex(16))`, RSA keys with `cryptography`, Django users with `password=make_password(None)`. `make test` never loads `.env`.
-- Mock Maya with `responses` and the recorded fixtures. A test that must prove "Maya was not called" registers no Maya routes, so any call fails.
+- Mock Maya with `responses` and the recorded fixtures. A test that must prove "Maya was not called" registers no Maya routes and asserts `len(responses.calls) == 0`: an unregistered call raises `ConnectionError`, which `MayaHttp` turns into `ProviderTimeout`, so code that catches it would pass without the count. Count `responses.calls` for "one Maya call" too.
 - Check alerts with `caplog` (`EPH-ALERT …`, `MAYA-ALERT …`).
 - Time: pass `now` in; don't patch the clock.
 
@@ -22,7 +22,7 @@ Other rules:
 | **2. A Maya record with our reference but someone else's amount** (shared public keys): never applied or adopted; two matches → alert, pending | Task 6 `test_timeout_lookup_foreign_amount_not_adopted_and_stays_pending`, `test_timeout_lookup_two_matching_results_alerts_and_stays_pending`; Task 7 `test_amount_mismatch_snapshot_not_applied`; Task 9 `test_requery_reference_lookup_foreign_amount_not_adopted`, `test_requery_reference_lookup_two_matches_alerts_and_stays_pending` |
 | **3. A return URL that already has a signed query string.** `status` is appended without re-encoding, and check-order still accepts the signature | Task 7 `test_return_preserves_existing_query_and_signature`; Task 16 `test_check_order_signature_still_valid_with_status_appended` (built from the real `get_loading_url`) |
 | **4. The shopper comes back while Maya still says `FOR_AUTHENTICATION`.** No change, nothing queued, `status=pending`, and check-order shows the loader | Task 7 `test_return_when_maya_still_pending_redirects_pending_and_enqueues_nothing`; Task 11 `test_card_return_while_verifying_redirects_pending_and_enqueues_nothing`; Task 16 `test_check_order_pending_status_renders_loader` |
-| **5. Amount precision.** `Payment.total` `1500.500` → `"1500.50"`; a nonzero third decimal is rejected; Maya's `1500.1` matches a `1500.10` row | Task 6 `test_amount_three_decimals_rejected`; Task 13 `test_amount_str_quantizes`, `test_amount_str_rejects_nonzero_third_decimal`; Task 4 `test_snapshot_amount_parses_json_number_exactly`; Task 7 `test_non_binary_amount_snapshot_applies` |
+| **5. Amount precision.** `Payment.total` `1500.500` → `"1500.50"`; a nonzero third decimal is rejected; Maya's `1500.1` matches a `1500.10` row | Task 6 `test_amount_three_decimals_rejected`; Task 13 `test_amount_str_quantizes`, `test_amount_str_rejects_nonzero_third_decimal`; Task 4 `test_snapshot_amount_parses_json_number_exactly`; Task 7 `test_non_binary_amount_snapshot_applies`; Task 16 `test_card_checkout_sends_two_place_amount_from_db_total`; Task 18 `test_maya_wallet_sends_two_place_amount_from_db_total` |
 
 ## 3. Fixtures and sandbox
 
@@ -37,7 +37,7 @@ Other rules:
 - The public keys, test cards, 3DS passwords and e-wallet test accounts (one success, one insufficient balance) are on Maya's Sandbox Credentials page. Use them from there; don't copy them into this repo.
 - **Never register a Maya webhook on the public keys.** They are shared with other people.
 - References that aren't a `smop_trans_id` start with `EPHPOC-`. A lookup by reference can return other people's payments, so keep references unique.
-- Before coding against a Maya endpoint, check its path on developers.maya.ph and record any difference in the ticket.
+- Before coding against a Maya endpoint, open its page in `MAYA-REFERENCES.md`, check the path and fields, and record any difference in the ticket.
 
 ## 4. Human-run checks (AC4 and AC5 evidence)
 
@@ -45,6 +45,7 @@ Run during the Task 20 run-through and record results in the ticket:
 - **Status lookup:** pay a card, but stop EPH before Maya redirects back. Restart EPH, wait more than 5 minutes, let `eph_run_scheduled` run, and confirm exactly one order.
 - **Reused card token:** create twice with the same `paymentTokenId`; record Maya's error and EPH's mapping.
 - **Expired 3DS:** leave a 3DS page open until it expires; record the status Maya returns, or "sandbox can't".
+- **Saved card, second payment:** record whether the sandbox asked for 3DS or CVC. For SM's own account, both stay off if Maya allows it (Solution Design, Section 11).
 - **Rate limits** are not tested on shared public keys; they go on paper under AC5 as a question for Maya.
 - **Wallet:** whether wallet payments return `receiptNumber` / `approvalCode` (Task 12).
 

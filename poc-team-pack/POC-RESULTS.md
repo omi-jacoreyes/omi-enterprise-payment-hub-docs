@@ -1,0 +1,227 @@
+# Enterprise Payment Hub (EPH): Maya POC Results
+
+This page records what the Maya proof of concept (PRDV-24238) set out to prove and what it found. It is the results companion to "Enterprise Payment Hub (EPH): Solution Design (Maya first)" and its Technical Specification page.
+
+The POC ran locally: EPH and the SMOP backend side by side, against Maya's public sandbox, with a test page standing in for the SMOne app. Items that need real Maya traffic (webhook delivery, the IP allowlist, a shopper who closes the browser) are marked for the staging phase.
+
+**How to read each section:** "What to show or discuss" is the checklist agreed before the build. "Results" is filled in as each part is built, and finalized after the demo.
+
+**Status values:** Not started · In progress · Shown (demonstrated working) · Documented (written up, not demonstrable in the sandbox) · Partly shown · Blocked · Moved to staging
+
+## 1. Summary
+
+| AC | Topic | Status | Where it is shown or documented |
+|---|---|---|---|
+| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | Not started | |
+| AC2 | Creating payments (card, Maya Wallet, QR Ph) | Not started | |
+| AC3 | Endpoint spec for the app team | Not started | |
+| AC4 | Payment status handling | Not started | |
+| AC5 | Errors, limits and sandbox gaps | Not started | |
+| AC6 | Recommended approach, changes, dependencies, security | Not started | |
+| AC7 | Integration requirements per method | Not started | |
+| AC8 | Refund and void | Not started | |
+| AC9 | Saved cards and wallet linking | Not started | |
+| AC10 | SMOP payment data and MBOS | Not started | |
+| AC11 | Authorize now, capture later (cards) | Not started | |
+| AC12 | Maya environments | Not started | |
+
+**Overall recommendation:** _To be filled after the demo._
+
+## 2. Demo scenarios
+
+| # | Scenario | Expected | Result | Notes |
+|---|---|---|---|---|
+| 1 | Maya Wallet, one-time: success account, then insufficient-balance account | One order and the completed page; then the failed page and no order | | |
+| 2 | Card with 3DS: right password, then wrong password | One order; then the failed page and no order | | |
+| 3 | Pay and save | One order; the card appears in the shopper's card list | | |
+| 4 | Pay with the saved card | No 3DS, straight to the completed page, one order. Record whether the sandbox asked for 3DS or CVC | | |
+| 5 | Save a card only | Maya's ₱10 verification; the card landing page says verified; the card is in the list | | |
+| 6 | Remove the card | Gone from the list; Maya's token no longer works | | |
+| 7 | EPH API | Payment found by reference; Swagger page shows the API | | |
+| 8 | Safety nets | SMOP backend stopped: the callback waits and is delivered once it is back (one order). A replayed callback creates no second order. Replayed-webhook tests pass | | |
+| 9 | Rollback | Allowlist emptied: the payment in flight still creates its order; new checkouts go to Xendit; Maya cards are hidden | | |
+
+## 3. Results per acceptance criterion
+
+### AC1: Connections
+
+**What to show or discuss**
+- EPH connects to the Maya sandbox, and the SMOP backend connects to EPH (shown in the local demo).
+- Which Maya keys are used for each product (Vault for cards, Pay with Maya for the wallet) and how they are stored: environment variables locally, a secrets store in AWS later; never in code or logs.
+- How the SMOP backend authenticates to EPH (business-unit API key) and how EPH's callbacks to the SMOP backend are verified (HMAC signature with a time window).
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC2: Creating payments
+
+**What to show or discuss**
+- The SMOP backend asks EPH to create a Maya payment and gets back what the app needs: the Maya page to open, the reference number and the status.
+- One-time card payment with 3DS, shown in the sandbox.
+- Maya Wallet one-time payment, shown in the sandbox, behind the existing "Maya" e-wallet option with no app change.
+- QR Ph: documented only, because Maya's sandbox cannot test it. Record whether the Pay with Maya sandbox offers it at all.
+- Saved cards are covered under AC9.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC3: Endpoint spec for the app team
+
+**What to show or discuss**
+- EPH's API as `openapi.yaml`, viewable on the Swagger page: endpoints, request and response payloads, error responses and error codes.
+- The app integration spec: which SMOP backend calls the SMOne app makes for each flow, the webview journey (open Maya's page, return to the check-order page), card tokenization with Maya's public key, and which statuses the app shows.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC4: Payment status handling
+
+**What to show or discuss**
+- Maya tells EPH, EPH tells the SMOP backend, and the SMOP backend creates the order exactly once.
+- Shown in the demo: the status is confirmed when the shopper returns from Maya's page, and the order is created.
+- Shown by automated tests: Maya notifications that are fake, repeated, out of order or late.
+- The safety nets: EPH's status lookup for missed updates, the callback outbox and its retries, and what happens when a Maya call times out ("maybe charged": look up first, never charge a saved card twice).
+- What happens when a shopper pays an attempt they had abandoned (recorded for a Treasury refund, no order).
+- How status works for each method (QR Ph on paper).
+- For staging: real Maya notifications and a shopper who closes the browser.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC5: Errors, limits and sandbox gaps
+
+**What to show or discuss**
+- Declines, a wrong 3DS password, an expired 3DS page, a reused card token, timeouts and Maya server errors: what Maya returns, what EPH records and what the shopper sees.
+- Rate limits: Maya's published limits, or the question raised with Maya (not tested on the shared public keys).
+- What the sandbox cannot test, and where each gap gets tested instead.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC6: Recommended approach, changes, dependencies and security
+
+**What to show or discuss**
+- Points to the Solution Design and Technical Specification pages: the recommended approach (EPH as a separate app with its own database) and why not the alternatives; the changes in EPH and in the SMOP backend; dependencies (Maya keys and merchant account, AWS setup, SMOne app work, MBOS changes); security (card details go from the app straight to Maya, key storage, message verification); the web framework.
+- Anything the build changed or confirmed in those pages.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC7: Integration requirements per method
+
+**What to show or discuss**
+- For cards (one-time, pay and save, saved card, save only) and Maya Wallet: the Maya endpoints used, the data each needs, authentication (which key), and the transaction flow.
+- QR Ph from Maya's documentation.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC8: Refund and void
+
+**What to show or discuss**
+- Per method: refund and void by API or manual only, how long the money takes to return, the void cutoff, and what Maya has not yet provided.
+- Shown through EPH only if Maya's refund documentation arrives in time; otherwise moved to staging.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC9: Saved cards and wallet linking
+
+**What to show or discuss**
+- Shown in the sandbox: save a card only (Maya's ₱10 verification, cancelled the same day), pay and save, pay with a saved card, and remove a card. The demo uses a test page; the SMOne app team builds the real screens.
+- The saved card list shows Xendit and Maya cards together for shoppers on Maya, and only Xendit cards for everyone else.
+- Cards saved with Xendit are not moved: shoppers add them again.
+- Wallet linking: assessment only.
+- 3DS and CVC on repeat saved-card payments: decided to keep both off if Maya allows it. The sandbox behaviour is recorded in the demo; Maya confirms SM's own account. CVC re-entry would pass the CVC through our servers (Solution Design, Section 11).
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC10: SMOP payment data and MBOS
+
+**What to show or discuss**
+- How a Maya payment maps to the SMOP backend's current payment fields (transaction reference, approval code, card details, paid time), copied onto the existing payment record so MBOS keeps reading from SMOP only.
+- Which value Maya puts in its settlement report's "Transaction Reference Number" column, so Finance can reconcile.
+- What Finance needs in MBOS for the new gateway.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC11: Authorize now, capture later (cards only)
+
+**What to show or discuss**
+- How authorize, full and partial capture, and void work at Maya. Shown in the sandbox only if Maya's endpoints work on the public keys. Not connected to SMOP orders in this POC.
+- How Maya's hold period (6 days, or 29 days for a Mastercard pre-authorization) fits store acceptance and delivery times, and how it works when one order is split across stores.
+- A recommendation for Finance and Product.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+### AC12: Maya environments
+
+**What to show or discuss**
+- Maya has only sandbox and production.
+- Whether SMOP staging and UAT can each have their own sandbox merchant account (each with its own webhook URL), and what production needs.
+- One merchant account for both General Merchandise and Food & Beverage (decided): a saved card works on both, and both settle in one account.
+
+**Results**
+- Status: Not started
+- Shown:
+- Evidence:
+- Findings:
+- Open items:
+
+## 4. Risks and open questions
+
+| # | Risk or question | Impact | Owner role | Status |
+|---|---|---|---|---|
+| | | | | |
+
+## 5. Next steps
+
+- Staging phase: _to be filled_ (deploy on Maya's public sandbox keys, run-through and rollback drill; then SM's own Maya account with real webhooks, and the SMOP backend status backstop).
+- Follow-up tickets: _to be filled_ (backend, SMOne app, MBOS, DevOps).

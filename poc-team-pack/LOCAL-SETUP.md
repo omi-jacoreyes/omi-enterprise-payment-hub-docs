@@ -17,10 +17,10 @@ EPH and omi-backend both run in Docker on your machine. Values never go in this 
 
 - **omi-backend → EPH:** `EPH_BASE_URL=http://host.docker.internal:8010`.
 - **EPH → omi-backend:** `http://host.docker.internal:8000`. Inside a container, `127.0.0.1` is the container itself. The `app` and `scheduler` services set `extra_hosts: ["host.docker.internal:host-gateway"]`.
-- **omi-backend's `ALLOWED_HOSTS` must include `host.docker.internal`.** Its default is `localhost,127.0.0.1`, so without it omi-backend answers every EPH callback with 400. Set it in your local omi-backend env; there's no code change.
+- **omi-backend's `ALLOWED_HOSTS` must include `127.0.0.1` and `host.docker.internal`** (for example `localhost,127.0.0.1,host.docker.internal`). The code default `localhost,127.0.0.1` applies only when the variable is unset, and omi-backend's `env.example` sets it without `127.0.0.1`. Without `host.docker.internal` every EPH callback gets 400; without `127.0.0.1` the shopper's return to check-order gets 400. Local env only; no code change.
 - **EPH's `EPH_ALLOWED_HOSTS`** must include `host.docker.internal`, `127.0.0.1` and `localhost`.
 - **Browser-facing URLs stay on the host:** `EPH_PUBLIC_BASE_URL=http://127.0.0.1:8010` (Maya sends the shopper back there) and the return URLs on `http://127.0.0.1:8000`.
-- **The return URL hosts must match exactly.** The business unit's return URL allowlist and omi-backend's `APP_BASE_URL` must use the same scheme, host and port. `127.0.0.1` and `localhost` are different hosts, so a mismatch rejects every create with `return_url_not_allowed`.
+- **The return URL hosts must match exactly.** The business unit's return URL allowlist and omi-backend's `APP_BASE_URL` (`http://127.0.0.1:8000`, no trailing slash; it has no default) must use the same scheme, host and port. `127.0.0.1` and `localhost` are different hosts, so a mismatch rejects every create with `return_url_not_allowed`.
 - The local `db` uses `POSTGRES_HOST_AUTH_METHOD=trust`, bound to `127.0.0.1` only, so there is no database password anywhere.
 
 ## 3. Make targets (EPH)
@@ -44,16 +44,18 @@ Never run bare `python` or `pytest` on the host for EPH.
 - `EPH_SECRET_KEY`, `EPH_DEBUG`, `DATABASE_URL` (`postgres://postgres@db:5432/eph`), `EPH_ALLOWED_HOSTS`, `EPH_PUBLIC_BASE_URL` (`http://127.0.0.1:8010`)
 - `EPH_MAYA_BASE_URL` (`https://pg-sandbox.paymaya.com`), `EPH_MAYA_WEBHOOK_IPS`
 - `EPH_MAYA_LOCAL_VAULT_PUBLIC_KEY`, `EPH_MAYA_LOCAL_VAULT_SECRET_KEY`, `EPH_MAYA_LOCAL_PWM_PUBLIC_KEY`, `EPH_MAYA_LOCAL_PWM_SECRET_KEY`, `EPH_MAYA_LOCAL_WEBHOOK_PUBLIC_KEY` (`LOCAL` is the merchant account's secret ref)
+- **Where the Maya values come from:** Maya's public sandbox keys are on [Sandbox Credentials and Cards](https://developers.maya.ph/reference/sandbox-credentials-and-cards). The `VAULT` pair comes from one of the Vault merchants listed as "Sandbox Party" (take the public and secret key of the same party). The `PWM` pair comes from a merchant labelled "PAY WITH MAYA (w/ QRPh)"; Vault keys don't work on Pay with Maya (`K007`). The same page lists the test cards, 3DS passwords and sandbox wallet accounts. These keys are shared by every Maya developer: register no webhooks on them, and start our references with `EPHPOC-`. Other Maya pages per task: `MAYA-REFERENCES.md`.
 - `EPH_CALLBACK_SECRET_SMOP` (must equal omi-backend's `EPH_CALLBACK_SECRET`)
 
 **omi-backend** (its env, as for other settings):
 - `EPH_BASE_URL`, `EPH_API_KEY` (printed once by `eph_create_business_unit`), `EPH_CALLBACK_SECRET`
 - `MAYA_ENABLED_USER_EMAILS` (your test shopper), `MAYA_ENABLED_CHANNELS` (`CARDS,PAYMAYA`)
-- `ALLOWED_HOSTS`: add `host.docker.internal`
+- `ALLOWED_HOSTS`: include `127.0.0.1` and `host.docker.internal`
+- `APP_BASE_URL`: `http://127.0.0.1:8000`, no trailing slash (no default; `return_url_for` and `saveMayaCard` build the return URLs from it)
 
 ## 5. First run (human runs)
 
-1. Start omi-backend as usual, with `host.docker.internal` added to `ALLOWED_HOSTS`.
+1. Start omi-backend as usual, with `127.0.0.1` and `host.docker.internal` in `ALLOWED_HOSTS` and `APP_BASE_URL=http://127.0.0.1:8000`.
 2. In EPH: `make up`, then `make manage ARGS="migrate"`.
 3. Create the SMOP business unit and print its API key once:
    ```bash

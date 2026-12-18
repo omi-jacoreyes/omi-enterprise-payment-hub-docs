@@ -1,6 +1,6 @@
 # Kickoffs
 
-One section per task: owner, when, what it depends on, the files, what to build, and the tests that prove it. Interfaces are in `CONTRACTS.md`; test rules in `TESTING.md`. Every task is test-first: write the tests, run them and see them fail, implement, run them and see them pass, then commit with the message given.
+One section per task: owner, when, what it depends on, the files, what to build, and the tests that prove it. Interfaces are in `CONTRACTS.md`; test rules in `TESTING.md`. Every task is test-first: write the tests, run them and see them fail, implement, run them and see them pass, then commit with the message given. **Then update the docs it affects** (table in the docs repo's `CLAUDE.md`), including `POC-RESULTS.md` for the ACs the task proves (`README.md` Section 7), and commit them in the docs repo. Commits are atomic (`README.md` hard rule 9): the commit message given is the task's main commit; split it when the task holds separable changes.
 
 Each task says which step of the build ladder it uses: 2 = reuse what's in the repo, 3 = Django/DRF/stdlib built-in, 4 = DB constraint, 5 = installed dependency, 6 = new code.
 
@@ -12,12 +12,12 @@ Each task says which step of the build ladder it uses: 2 = reuse what's in the r
 
 Ladder 6 (new repo), 3 for everything inside.
 
-- **Build:** `requirements*.txt` (exact `==` pins, Django 5.2.x latest patch), `pyproject.toml` (ruff, black, pytest settings), `Makefile` (targets in `LOCAL-SETUP.md` Section 3), `Dockerfile` (`python:3.12-slim`), `.dockerignore` (`.env`, `.git`), `docker-compose.yml` (`db`, `app`, `scheduler`, `demo`, and `test` with no `env_file`; `app` and `scheduler` get `extra_hosts` for `host.docker.internal`; `db` uses trust auth on `127.0.0.1:5433`), `.env.example` (names only), `.gitignore`, `README.md`, `GLOSSARY.md` and `docs/adr/0001-maya-payments-use-own-gateway-id.md` (the repo copies count from now on), `eph/settings.py`, `urls.py`, `asgi.py`, `lambda_handler.py` (`Mangum(get_asgi_application(), lifespan="off")`), `eph/api/errors.py` (`EphError(code, message, status)`, `eph_exception_handler`), `/healthz`, `/v1/schema/`, `/v1/docs/`.
+- **Build:** `requirements*.txt` (exact `==` pins, Django 5.2.x latest patch), `pyproject.toml` (ruff, black, pytest settings), `Makefile` (targets in `LOCAL-SETUP.md` Section 3), `Dockerfile` (`python:3.12-slim`), `.dockerignore` (`.env`, `.git`), `docker-compose.yml` (`db`, `app`, `scheduler`, `demo`, and `test` with no `env_file`; `app` and `scheduler` get `extra_hosts` for `host.docker.internal`; `db` uses trust auth on `127.0.0.1:5433`), `.env.example` (names only), `.gitignore`, `README.md`, `CLAUDE.md` (copied from the docs repo's `poc-team-pack/claude/eph-CLAUDE.md`), `GLOSSARY.md` and `docs/adr/0001-maya-payments-use-own-gateway-id.md` (the repo copies count from now on), `eph/settings.py`, `urls.py`, `asgi.py`, `lambda_handler.py` (`Mangum(get_asgi_application(), lifespan="off")`), `eph/api/errors.py` (`EphError(code, message, status)`, `eph_exception_handler`), `/healthz`, `/v1/schema/`, `/v1/docs/`.
 - **Tests:** `test_healthz_returns_ok`, `test_eph_error_renders_code_and_message`, `test_drf_validation_error_uses_validation_error_code`, `test_not_authenticated_maps_to_unauthorized`, `test_lambda_handler_serves_healthz` (sample API Gateway v2 event from `tests/aws_events.py`).
 - **Then (human runs):** `make up` and open `http://127.0.0.1:8010/healthz` from the host, to prove the stack starts in one command.
 - **Commit:** `PRDV-24238 - Add EPH Project Skeleton`
 
-### Task 2: Data model and constraints (Jaco)
+### Task 2: Data model and constraints (Jaco, Dec 22)
 
 Ladder 4 (the DB carries the money and tenancy rules), 3 (`TextChoices`, `CheckConstraint`).
 
@@ -25,7 +25,7 @@ Ladder 4 (the DB carries the money and tenancy rules), 3 (`TextChoices`, `CheckC
 - **Tests** (each `IntegrityError` inside `pytest.raises(...)` and `transaction.atomic()`): reference unique per business unit (and allowed in another), amount positive, refunded ≤ amount, currency PHP, unknown status rejected, merchant account belongs to the business unit, saved card shares the merchant account, one outbox event per (payment, type), one open void per payment, customer unique per merchant account, provider card token unique while not removed.
 - **Commit:** `PRDV-24238 - Add EPH Data Model And Constraints`
 
-### Task 3: Business units, API keys, return URL allowlist (Jaco)
+### Task 3: Business units, API keys, return URL allowlist (Jaco, Dec 23)
 
 Ladder 3 (`hashlib`, `secrets`, `hmac.compare_digest`, DRF auth classes).
 
@@ -34,7 +34,7 @@ Ladder 3 (`hashlib`, `secrets`, `hmac.compare_digest`, DRF auth classes).
 - **Tests:** raw key stored nowhere, bearer key authenticates, revoked key rejected, two active keys both work, inactive business unit rejected, wrong secret with a valid prefix rejected, allowlist ignores the query and matches the path, other host/scheme/port/fragment rejected, default merchant account used when no code is given.
 - **Commit:** `PRDV-24238 - Add Business Unit API Key Auth`
 
-### Task 4: Provider interface and Maya Vault client (Jaco)
+### Task 4: Provider interface and Maya Vault client (Jaco, Dec 28)
 
 Ladder 5 (`requests`) + 6.
 
@@ -44,16 +44,23 @@ Ladder 5 (`requests`) + 6.
 - **Commit:** `PRDV-24238 - Add Provider Interface And Maya Vault Client`
 - **After this task:** Kazuya branches `feature/PRDV-24238-maya-wallet` for Task 12's client part.
 
-### Task 5: Callback outbox, signing, delivery and sweeper (Kazuya, Dec 28 to 29)
+### Task 5a: Signed callback outbox with inline delivery (Jaco, Jan 4)
 
-Ladder 3 (`hmac`, `select_for_update(skip_locked=True)`) + 6. Needs only Tasks 2 and 3. **Merge into `feature/PRDV-24238` before Jaco starts Task 7.**
+Ladder 3 (`hmac`) + 6. Needs only Tasks 2 and 3. Built on `feature/PRDV-24238` right before Task 7, which consumes it. The sweeper is Task 5b (Kazuya, part 2).
 
-- **Build:** `eph/callbacks/signing.py` (`sign`) and `services.py` (`enqueue`, `deliver`, `try_inline`, `sweep`, `cancel_pending`; see `CONTRACTS.md` Sections 3 and 5).
-- **Sweep:** one transaction claims due `pending` rows ordered by `next_attempt_at` with `skip_locked`, sets `attempts += 1` and the next attempt time, and commits. Only then does it send each row (5 s). No lock is held during HTTP. A failed tenth attempt → `dead` and `EPH-ALERT callback dead`.
-- **Tests:** signature = HMAC-SHA256 of `timestamp.` + body; same subject and type queued twice keeps one; inline 2xx marks `sent` with valid headers (the `responses` callback recomputes the signature with the runtime secret); inline failure leaves `pending` with `last_error`; sweep skips rows not due; sweep moves the next attempt before sending (`attempts == 1` in the DB and the `atomic_blocks` baseline at send time); tenth failure → `dead`; `deliver` skips a row that is no longer `pending` (no HTTP call); `cancel_pending` marks only that card's pending rows; a delivery timeout counts the attempt and stays `pending`.
-- **Commit:** `PRDV-24238 - Add Callback Outbox And Sweeper`
+- **Build:** `eph/callbacks/signing.py` (`sign`) and `services.py` (`enqueue`, `deliver`, `try_inline`, `cancel_pending`; see `CONTRACTS.md` Sections 3 and 5). `deliver` signs with the send-time timestamp on every attempt and sends only if the row is still `pending`.
+- **Tests:** signature = HMAC-SHA256 of `timestamp.` + body; same subject and type queued twice keeps one; inline 2xx marks `sent` with valid headers (the `responses` callback recomputes the signature with the runtime secret); inline failure leaves `pending` with `last_error`; `deliver` skips a row that is no longer `pending` (no HTTP call); `cancel_pending` marks only that card's pending rows.
+- **Commit:** `PRDV-24238 - Add Signed Callback Outbox With Inline Delivery`
 
-### Task 6: Create payment (card, one-time) and status API (Jaco)
+### Task 5b: Callback outbox sweeper (Kazuya, Jan 13 to 14, with Task 9, reviewed by Jaco)
+
+Ladder 3 (`select_for_update(skip_locked=True)`). Branch `feature/PRDV-24238-safety-nets`. Until it lands, a failed inline callback waits in the outbox (fine for the Jan 8 demo, which doesn't show demo 8).
+
+- **Build:** `sweep(now, batch_size=50)`: one transaction claims due `pending` rows ordered by `next_attempt_at` with `skip_locked`, sets `attempts += 1` and the next attempt time, and commits. Only then does it send each row with `deliver(timeout=5.0)`. No lock is held during HTTP. A failed tenth attempt → `dead` and `EPH-ALERT callback dead`.
+- **Tests:** sweep skips rows not due; sweep moves the next attempt before sending (`attempts == 1` in the DB and the `atomic_blocks` baseline at send time); tenth failure → `dead`; a delivery timeout counts the attempt and stays `pending`; `test_retry_signs_with_send_time_timestamp` (enqueue with `now` an hour back, then `sweep`: the `responses` callback sees an `X-Payment-Timestamp` within 300 s of the real time and a signature that verifies).
+- **Commit:** `PRDV-24238 - Add Callback Outbox Sweeper`
+
+### Task 6: Create payment (card, one-time) and status API (Jaco, Dec 29)
 
 Ladder 3 (DRF, the existing unique key as the idempotency guard) + 6.
 
@@ -70,32 +77,32 @@ Ladder 3 (DRF, the existing unique key as the idempotency guard) + 6.
 - **Then:** `make schema` (three routes in `openapi.yaml`).
 - **Commit:** `PRDV-24238 - Add Create Payment And Status API`
 
-### Task 7: Apply provider status and return route (Jaco)
+### Task 7: Apply provider status and return route (Jaco, Jan 4 to 5)
 
-Ladder 6. The single locked write path for webhook, return, requery and create. **Needs Task 5 merged.**
+Ladder 6. The single locked write path for webhook, return, requery and create. Builds on Task 5a (same day).
 
 - **Build:** `apply_provider_status` (rules in `CONTRACTS.md` Section 4: mismatch guard, duplicate-success alert, allowed transitions, `succeeded_late`; `delay_seconds = 60` for webhook and return, else 0), `append_query`, and `GET /return/{payment_id}`: decode (unknown → 404), `get_status`, apply with source `return`, `try_inline`, then `302` to `return_url` with `status=<current>`. A Maya timeout or error → `status=pending`. Also wire Task 6's adopt branch to `apply_provider_status(source="api")` + `try_inline`.
 - **Tests:** `test_return_preserves_existing_query_and_signature` (base64 `%2B` and `%3D` unchanged, `&status=succeeded` appended), `test_return_when_maya_still_pending_redirects_pending_and_enqueues_nothing`, `test_amount_mismatch_snapshot_not_applied`, success copies fields, the return queues `payment.succeeded` 60 s out and inline marks it sent, inline failure leaves the row for the sweeper, duplicate apply keeps one outbox row, `expired`/`failed`/`cancelled` then succeeded send `succeeded_late`, succeeded then failed is ignored and audited, `test_second_success_with_other_provider_id_alerts`, `test_non_binary_amount_snapshot_applies`, `test_create_timeout_adopted_success_is_applied_and_queued`, unknown ID → 404, Maya timeout on return → `pending`.
 - **Commit:** `PRDV-24238 - Add Return Route And Status Transitions`
 
-### Task 8: Maya webhook endpoint and replayed-webhook tests (Jaco)
+### Task 8: Maya webhook endpoint and replayed-webhook tests (Kazuya, Jan 11 to 12, reviewed by Jaco)
 
-Ladder 5 (`cryptography` for RSA) + 6. Never registered with Maya in the POC.
+Ladder 5 (`cryptography` for RSA) + 6. Never registered with Maya in the POC. Branch `feature/PRDV-24238-safety-nets` (`CONTRACTS.md` Section 1).
 
 - **Build:** `eph/api/source_ip.py` (`get_source_ip`: API Gateway's `sourceIp` under Mangum, else `REMOTE_ADDR`; never `X-Forwarded-For`), `providers/maya/webhooks.py` and `verify_webhook` (signature first, with the PEM in `EPH_MAYA_{ref}_WEBHOOK_PUBLIC_KEY`; header names and signed-message format copied from Maya's "Webhook Security" page and recorded in the ticket; then the IP against `EPH_MAYA_WEBHOOK_IPS`), `POST /webhooks/maya/{merchant_account_code}`.
 - **Behaviour:** unknown account → 404. Failed verification → 401, `EPH-ALERT webhook rejected`, nothing stored. A matching payment → apply with source `webhook` and `try_inline`. A card-verification (`C-`) or unmatched reference → audit only. Always 200 after verification. Never calls Maya.
 - **Tests:** valid signature and IP → paid, 200; bad signature → 401, nothing stored; IP not allowlisted → 401; forged `X-Forwarded-For` ignored under Mangum; duplicate keeps one outbox row; failed after success ignored; late success after expiry → `succeeded_late`; status and outbox in one transaction (`enqueue` patched to raise → still pending); card-verification webhook audit only; unmatched reference audited, 200; the webhook never calls Maya.
 - **Commit:** `PRDV-24238 - Add Maya Webhook Endpoint`
 
-### Task 9: Scheduled runner and payment requery (Jaco)
+### Task 9: Scheduled runner and payment requery (Kazuya, Jan 13 to 14, reviewed by Jaco)
 
-Ladder 3 (a management command; later an EventBridge Lambda).
+Ladder 3 (a management command; later an EventBridge Lambda). Same branch as Task 8; Task 5b's `sweep` lands with it.
 
 - **Build:** `requery_pending_payments(now, older_than=5 min, batch_size=50)`: `get_status` by Maya ID, or `find_by_reference` (adopt only one matching result) when there is none; apply with source `requery`; one timeout doesn't stop the batch. `run_once(now)` runs the payment requery, the card requery (Task 11) and `sweep`. Command `eph_run_scheduled [--loop SECONDS]`; `scheduled_handler` in `lambda_handler.py`.
 - **Tests:** skips payments younger than 5 min; a success is delivered by the sweep in the same run; stays pending while Maya is pending; never expires from our own clock (2 hours old, Maya pending → pending); continues after one timeout; no Maya ID → reference lookup; reference lookup with a foreign amount not adopted; two matches → alert, pending; adopts a saved-card payment left pending by a create timeout (no charge call); `scheduled_handler` runs once.
 - **Commit:** `PRDV-24238 - Add Scheduled Requery And Sweeper Runner`
 
-### Task 10: Pay and save, and pay with a saved card (Jaco)
+### Task 10: Pay and save, and pay with a saved card (Jaco, Jan 11 to 13)
 
 Ladder 6, reusing Tasks 6 and 7.
 
@@ -105,16 +112,16 @@ Ladder 6, reusing Tasks 6 and 7.
 - **Tests:** call order customer → link → customer payment; `card.saved` only when verified; a failed payment sends no `card.saved`; one customer per merchant account; saved card without 3DS is final in the create response (`succeeded`, `redirect_url == ""`, outbox due now); another customer's card → 404; unverified or removed card → 404; `customer_ref` required; timeout then one match → adopted, one charge call; `test_saved_card_timeout_empty_lookup_never_recharges`; `test_maya_5xx_looks_up_before_failing`; lookup also times out → pending, no second charge; two matches → alert, adopts neither; `test_repeat_pay_and_save_links_card_once`. On-commit tests run inside `django_capture_on_commit_callbacks(execute=True)`.
 - **Commit:** `PRDV-24238 - Add Pay And Save And Saved Card Payments`
 
-### Task 11: Save a card only, card return, card requery, list and remove (Jaco, part 2)
+### Task 11: Save a card only, card return, card requery, list and remove (Jaco, Jan 14 to 18)
 
-Ladder 6. Moves to staging first if cards are behind at the Jan 15 checkpoint.
+Ladder 6. If cards are behind at the Jan 15 checkpoint, it lands on staging during the run-through week instead.
 
 - **Build:** `save_card` (commit a `save_only` row with a `C-` reference first, then link at Maya with redirect `/return/cards/card_…`; return the card and Maya's verification URL), `list_cards`, `remove_card` (Maya delete with **no row lock held**, a Maya 404 counts as deleted; then in one `atomic()` set `removed_at` and `cancel_pending`), `requery_cards` (`save_only` cards not final, and `pay_and_save` cards not final whose payment succeeded; only `save_only` cards expire after 15 min, sending `card.save_failed`), the card endpoints and `GET /return/cards/{card_id}`.
 - **Tests:** row committed before the link call (`atomic_blocks` baseline); card return verified → `card.saved`, redirect `verified`; return failed → `card.save_failed`; `test_card_return_while_verifying_redirects_pending_and_enqueues_nothing`; Maya timeout on card return → `pending`; requery expires save-only after 15 min; `test_card_requery_verifies_pay_and_save_card_after_payment_succeeded`; pay-and-save never expired; list shows only that customer's verified, not-removed cards; remove deletes at Maya then marks removed; no lock during the Maya call; `test_remove_cancels_pending_card_saved_outbox_row`; Maya failure on remove → 502, card kept; removed then a late refresh sends no `card.saved`; re-linking the same token keeps one row; another customer's card → 404; return URL must be allowlisted.
 - **Then:** `make schema`.
 - **Commit:** `PRDV-24238 - Add Save Card Only And Card Management`
 
-### Task 12: Maya Wallet one-time payment in EPH (Kazuya)
+### Task 12: Maya Wallet one-time payment in EPH (Kazuya, Jan 4 to 5, reviewed by Jaco)
 
 Ladder 2 (reuses `MayaHttp`, the mapping, `create_payment` and the return route). Branch `feature/PRDV-24238-maya-wallet`; rebase on Tasks 6 and 7 before wiring.
 
@@ -128,26 +135,26 @@ Ladder 2 (reuses `MayaHttp`, the mapping, `create_payment` and the return route)
 
 ## omi-backend (`feature/PRDV-24238`, tests with `make pytest ARGS="…"`)
 
-### Task 13: Maya gateway, routing switch, EPH client (Kazuya, from about Jan 4, reviewed by Jaco)
+### Task 13: Maya gateway, routing switch, EPH client (Kazuya, Dec 21 to 22, reviewed by Jaco)
 
-Ladder 2 (copy the `gateways/ewallet/plugin.py` shape) + 5 (`requests`). **On `feature/PRDV-24238` by Jan 8.**
+Ladder 2 (copy the `gateways/ewallet/plugin.py` shape) + 5 (`requests`). On omi-backend's `feature/PRDV-24238` (Kazuya owns it).
 
-- **Build:** `PaymentGatewayPluginId.MAYA` and CHOICES (`saleor/payment/types.py`), `PLUGINS` and the env settings (`saleor/settings.py`), `saleor/payment/gateways/maya/{plugin,client,routing,checkout}.py`. In `checkoutPaymentCreate` (`saleor/graphql/payment/mutations.py`), right after `validate_gateway_eligibility` and before `create_payment`: `gateway = maya_gateway_for(user, gateway, channel_code) or gateway`. Add `MAYA` to the `smop_trans_id` gateway list there and to both gateway tuples in `saleor/core/utils/ipay88.py`.
+- **Build:** `PaymentGatewayPluginId.MAYA` (`saleor/payment/types.py`; leave `CHOICES` unchanged: it feeds only `UserPaymentMethod.gateway`, so adding Maya would need an `account` migration, and the POC never writes a Maya `UserPaymentMethod`), `PLUGINS` and the env settings (`saleor/settings.py`), `saleor/payment/gateways/maya/{plugin,client,routing,checkout}.py`. In `checkoutPaymentCreate` (`saleor/graphql/payment/mutations.py`), right after `validate_gateway_eligibility` and before `create_payment`: `gateway = maya_gateway_for(user, gateway, channel_code) or gateway`. Add `MAYA` to the `smop_trans_id` gateway list there and to both gateway tuples in `saleor/core/utils/ipay88.py`.
 - **Routing:** `MAYA` only when the user's email is on `MAYA_ENABLED_USER_EMAILS` (case-insensitive) and either Xendit cards with `CARDS` enabled, or the ewallet `PAYMAYA` channel with `PAYMAYA` enabled and no active linked Xendit PayMaya method.
-- **Tests:** allowlisted card payment → Maya gateway and a 20-char `smop_trans_id`; allowlisted PAYMAYA → Maya, channel `PAYMAYA`, no Xendit customer call; not allowlisted, linked PayMaya, channel not enabled, or empty allowlist → stays on Xendit; `perform_complete_checkout` writes `gateway_trans_id` for Maya; plugin loaded; `complete_checkout` creates an order for a Maya payment; `test_amount_str_quantizes` (`1500.5` and `1500.500` → `"1500.50"`); `test_amount_str_rejects_nonzero_third_decimal`; client timeout → `EphUnavailable`; bearer key from settings (set at runtime with `override_settings`).
+- **Tests:** allowlisted card payment → Maya gateway and a 20-char `smop_trans_id`; allowlisted PAYMAYA → Maya gateway and no Xendit customer call (`checkoutPaymentCreate` never stores `channel_code`; the order gets `PAYMAYA` from the callback in Task 15); not allowlisted, linked PayMaya, channel not enabled, or empty allowlist → stays on Xendit; `perform_complete_checkout` writes `gateway_trans_id` for Maya; plugin loaded; `complete_checkout` creates an order for a Maya payment; `test_amount_str_quantizes` (`1500.5` and `1500.500` → `"1500.50"`); `test_amount_str_rejects_nonzero_third_decimal`; client timeout → `EphUnavailable`; bearer key from settings (set at runtime with `override_settings`).
 - **Then:** `make makemigrations ARGS="--check --dry-run"` → "No changes detected".
 - **Commit:** `PRDV-24238 - Add Maya Gateway Routing And EPH Client`
 
-### Task 14: Shared "create order once" step (Jaco)
+### Task 14: Shared "create order once" step (Kazuya, Dec 23, reviewed by Jaco)
 
-Ladder 2: reuse, not copy. Jaco's own code from PRDV-23934; nothing else in the Xendit view changes.
+Ladder 2: reuse, not copy. Jaco's own code from PRDV-23934, so moving it is allowed; Jaco reviews. Nothing else in the Xendit view changes.
 
 - **Build:** `saleor/payment/paid_notifications.py` with `PaidNotification`, `create_order_once`, `record_inactive_attempt` and `handle_repeat`. The bodies move unchanged (same messages, event types, logs and responses). `_create_order`, `_inactive_attempt_notification` and `_repeat_notification` in `views/xendit.py` keep their names and become one-line delegates.
 - **Baseline first:** run `test_xendit_webhooks.py`, `test_xendit_notifications.py`, `test_xendit_notification_checks.py` and `test_xendit_v3.py`, and record the pass count; it must be the same after the move.
 - **Tests:** with a Maya-shaped dataclass notification: one order and the extra fields copied; a second call is a repeat; inactive attempt records the Treasury event once; a repeat with a different provider ID records a second payment.
 - **Commit:** `PRDV-24238 - Share Paid Notification Step Between Xendit And Maya`
 
-### Task 15: EPH callback endpoint (Jaco)
+### Task 15: EPH callback endpoint (Kazuya, Dec 28, reviewed by Jaco)
 
 Ladder 2 (Task 14 functions, `perform_complete_checkout`, the existing `UserCreditCards`).
 
@@ -156,7 +163,7 @@ Ladder 2 (Task 14 functions, `perform_complete_checkout`, the existing `UserCred
 - **Tests:** bad signature → 401; old timestamp → 401; succeeded creates one order with `gateway_trans_id == smop_trans_id`, approval code, last digits, `charged_at` and a `pay_` request ID; a replayed callback creates no second order; paid inactive attempt → Treasury event, no order; `test_active_row_without_order_is_not_treated_as_inactive`; `test_expired_on_inactive_attempt_records_no_treasury_event`; `succeeded_late` → Treasury refund event, no order; `test_order_creation_failure_returns_500_then_retry_creates_one_order`; `test_maya_payment_in_flight_still_creates_order_after_rollback`; failed → no order, 200; unknown reference → 200 ignored; card copy with the marker and a missing expiry; the same card saved twice keeps the newest; a repeated `card.saved` is idempotent.
 - **Commit:** `PRDV-24238 - Add EPH Callback Endpoint`
 
-### Task 16: Card checkout branch, token ownership, check-order (Jaco)
+### Task 16: Card checkout branch, token ownership, check-order (Kazuya, Dec 29, reviewed by Jaco)
 
 Ladder 2 (existing `CheckoutView`, failure redirects, `return_url_for`).
 
@@ -168,42 +175,44 @@ Ladder 2 (existing `CheckoutView`, failure redirects, `return_url_for`).
 - **Then:** run the pinning test and `test_xendit_views.py` too.
 - **Commit:** `PRDV-24238 - Add Maya Card Checkout Branch`
 
-### Task 17: Saved Maya cards in GraphQL, save-only mutation, card landing (Kazuya after Task 18, about Jan 15, reviewed by Jaco)
+### Task 17: Saved Maya cards in GraphQL, save-only mutation, card landing (Kazuya, from Jan 15, reviewed by Jaco)
 
-Ladder 2 (existing `creditCards` / `deleteCreditCard`, `BaseMutation`, `UserCreditCards`; no migration).
+Ladder 2 (existing `creditCards` / `deleteCreditCard`, `BaseMutation`, `UserCreditCards`; no migration). Branch `feature/PRDV-24238-maya-wallet` in omi-backend, after Task 18.
 
 - **Pinning test first, on unchanged code:** `test_credit_cards_lists_only_xendit_cards_for_non_maya_user`.
-- **Build:** `resolve_credit_cards` adds `merchant_code_type="MAYA"` cards only when `is_maya_card_user`; `DeleteCreditCard` calls `EphClient.delete_card` for a Maya card before reading `payment.checkout`, then deletes the copy (EPH errors → mutation error, copy kept); new `SaveMayaCard(cardToken) -> {redirectUrl, cardId}` (login required, Maya users only, return URL `APP_BASE_URL + "/api/payments/eph-card-landing"`); `GET eph-card-landing?status=` → `{"status": …}`.
-- **Tests:** a Maya user sees Xendit and Maya cards, including save-only; a user moved back sees no Maya cards, and they return when re-allowed; delete calls EPH then deletes the copy; EPH down keeps the copy and errors; save returns the redirect and sends the user's pk; non-Maya user rejected; card landing returns the status.
+- **Build:** `resolve_credit_cards` adds `merchant_code_type="MAYA"` cards only when `is_maya_card_user`; `DeleteCreditCard` handles a Maya card **before** its existing lookup (that lookup filters `payment__gateway=XENDIT` and raises, and a Maya copy has no payment): find `UserCreditCards(token_id, user, merchant_code_type="MAYA")`, call `EphClient.delete_card`, then delete the copy (EPH errors → mutation error, copy kept); register `SaveMayaCard` in `saleor/graphql/account/schema.py` next to `delete_credit_card`; new `SaveMayaCard(cardToken) -> {redirectUrl, cardId}` (login required, Maya users only, return URL `APP_BASE_URL + "/api/payments/eph-card-landing"`); `GET eph-card-landing?status=` → `{"status": …}`.
+- **Tests:** a Maya user sees Xendit and Maya cards, including save-only; a user moved back sees no Maya cards, and they return when re-allowed; delete calls EPH then deletes the copy (a save-only copy, `payment=None`); EPH down keeps the copy and errors; save returns the redirect and sends the user's pk; non-Maya user rejected; card landing returns the status.
+- **Then:** run the existing `deleteCreditCard` tests in `saleor/tests/graphql/payment/test_payment_mutation.py`.
 - **Commit:** `PRDV-24238 - Add Saved Maya Cards To Card List And Delete`
 
-### Task 18: Maya Wallet branch in xendit-checkout (Kazuya)
+### Task 18: Maya Wallet branch in xendit-checkout (Kazuya, Jan 4)
 
 Ladder 2 (existing `xendit-checkout` URL and verification; the app is unchanged). Branch `feature/PRDV-24238-maya-wallet` in omi-backend.
 
-- **Build:** in `CheckoutView.get` (`views/xendit.py`), after `checkout_started_event` and before the `xendit_customer_id` check: when `payment.gateway == MAYA`, redirect to `start_wallet_payment(payment)` (EPH `method="maya_wallet"`, `reference=smop_trans_id`, `return_url_for(payment)`). Failures → `/api/payments/completed?status=failed`. `save_payment_method=true` is ignored for Maya and logged.
-- **Tests:** redirects to Maya's page; needs no Xendit customer ID; EPH unavailable → failed page; `save_payment_method` ignored; Xendit e-wallet payment unchanged. Then run `test_xendit_v3_checkout.py`.
+- **Build:** in `CheckoutView.get` (`views/xendit.py`), after `checkout_started_event` and before the `xendit_customer_id` check: when `payment.gateway == MAYA`, redirect to `start_wallet_payment(payment)` (EPH `method="maya_wallet"`, `reference=smop_trans_id`, `amount_str(payment.total)`, `PHP`, `return_url_for(payment)`). Failures, including a total with a nonzero third decimal, → `/api/payments/completed?status=failed`. `save_payment_method=true` is ignored for Maya and logged.
+- **Tests:** redirects to Maya's page; `test_maya_wallet_sends_two_place_amount_from_db_total` (saved payment, `refresh_from_db`, then the payload's amount); nonzero third decimal → failed page; needs no Xendit customer ID; EPH unavailable → failed page; `save_payment_method` ignored; Xendit e-wallet payment unchanged. Then run `test_xendit_v3_checkout.py`.
 - **App check (read-only):** in `omi-shopper-app`, confirm the e-wallet flow after `checkoutPaymentCreate` does not branch on the returned `gateway`. Record the answer in the ticket.
-- **Live local run (Kazuya runs):** allowlisted user, success account → one order, check-order shows completed; insufficient balance → failed page, no order.
+- **Live local run (Kazuya runs, after Tasks 12, 14 and 15 are merged locally):** allowlisted user, success account → one order, check-order shows completed; insufficient balance → failed page, no order.
 - **Commit:** `PRDV-24238 - Add Maya Wallet Checkout Branch`
 
 ### Task 19: omi-backend requery backstop
 
 Moved to staging. Locally, EPH's requery (Task 9) and outbox (Task 5) cover the same paths. On staging it needs a "late payment" flag in EPH's status API first.
 
-### Task 20: Demo test page, run-through, regression matrix (Jaco)
+### Task 20: Demo test page (Kazuya, Jan 6 to 7), run-through and regression matrix (Jaco, Jan 7 locally, Jan 25 to 28 on staging)
 
-Ladder 6. A throwaway static page in the EPH repo's `demo/`, never deployed.
+Ladder 6. A throwaway static page in the EPH repo's `demo/`, never deployed. For the staging run-through, point the page's base URL at staging; if staging's CORS settings block the GraphQL calls from it, use Postman for those steps.
 
 - **Page:** served by the compose `demo` service on `http://127.0.0.1:8090`. Keys and passwords are typed at demo time into password fields and never saved. Steps: log in (`tokenCreate`), create the payment (`checkoutPaymentCreate` for a checkout prepared beforehand), tokenize at Maya with the Vault public key (fallback: tokenize with curl and paste the token), pay a new card, pay with a saved card, save a card only (`saveMayaCard`), list and remove (`me { creditCards }`, `deleteCreditCard`), Maya Wallet (signature, then the `xendit-checkout` URL).
-- **Runbook** (`DEMO.md` in this pack): start order (omi-backend, then EPH `make up`), env checklist (names only; the return URL host matches `APP_BASE_URL`; omi-backend's `ALLOWED_HOSTS` includes `host.docker.internal`), the demo script, reset steps (`make reset`).
+- **Runbook** (`DEMO.md` in this pack): start order (omi-backend, then EPH `make up`), env checklist (names only; the return URL host matches `APP_BASE_URL`; omi-backend's `ALLOWED_HOSTS` includes `127.0.0.1` and `host.docker.internal`; `APP_BASE_URL` is set), the demo script, reset steps (`make reset`). The script includes: **outbox (demo 8)**: start a card payment, stop omi-backend while the 3DS page is open, finish 3DS, keep omi-backend down for more than 5 minutes, start it, and confirm one order and the outbox row `sent`; then send the same payload with Postman's "Replay EPH callback" and confirm still one order; **replayed webhooks (demo 8)**: run the Task 8 tests on screen with `make test` (only Maya holds the webhook signing key, so nothing is posted to the running EPH); **removed token (demo 6)**: after `deleteCreditCard`, look the card up at Maya in your own terminal (human runs) and record Maya's error.
 - **Postman (docs repo `postman/`):** import the EPH repo's `openapi.yaml` as the EPH folder, set collection auth to `Bearer {{eph_api_key}}`, and add a "Replay EPH callback" request whose pre-request script signs the body with `{{eph_callback_secret}}` (HMAC-SHA256 of `timestamp.` + body, as in `CONTRACTS.md` Section 3; demo scenario 8). Add an omi-backend folder with `tokenCreate` (saves `smop_token`), `checkoutPaymentCreate`, `saveMayaCard`, `me { creditCards }` and `deleteCreditCard`. The environment holds names only, with secret values empty (rules in the repo README). Commit: `PRDV-24238 - Add EPH Postman Collection`.
-- **Run-through (human runs):** every demo scenario, the regression matrix (`TESTING.md` Section 5) and the AC4/AC5 checks (`TESTING.md` Section 4).
+- **Run-through (human runs):** Jan 7, a rehearsal of the Jan 8 demo (card with 3DS and Maya Wallet). Jan 25 to 28 on staging: every demo scenario, the regression matrix (`TESTING.md` Section 5) and the AC4/AC5 checks (`TESTING.md` Section 4).
+- **Results page:** fill the Demo scenarios table, the Summary, Risks, Next steps and the Overall recommendation in `POC-RESULTS.md`; it is then ready to paste into Confluence.
 - **Commit (EPH repo, `demo/` only):** `PRDV-24238 - Add Demo Card Test Page`
 
 ### Task 21 (optional): Refunds and voids through EPH (Jaco)
 
-Only if Maya's void/refund endpoint spec for Vault and Pay with Maya arrives by Jan 8; otherwise staging.
+Only if Maya's void/refund endpoint spec for Vault and Pay with Maya arrives by Jan 15; otherwise staging.
 
 - **Rules:** a full amount on the payment day (`Asia/Manila`, midnight boundary) is a void; from the next day a refund (up to 180 days); a partial amount on the payment day is rejected (`refund_not_yet_allowed`). "Lock, check, commit, then call." The cap counts pending, succeeded and `manual_required`. A void rejected after the cutoff becomes a refund in place. A timeout looks up first and never resends. `Idempotency-Key` required.
 - **Commit:** `PRDV-24238 - Add Refunds And Voids Through EPH`
