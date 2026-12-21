@@ -12,12 +12,12 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 
 | AC | Topic | Status | Where it is shown or documented |
 |---|---|---|---|
-| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | Not started | |
+| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, proven by tests. EPH ↔ Maya and callback verification still to come |
 | AC2 | Creating payments (card, Maya Wallet, QR Ph) | Not started | |
 | AC3 | Endpoint spec for the app team | Not started | |
 | AC4 | Payment status handling | Not started | |
 | AC5 | Errors, limits and sandbox gaps | Not started | |
-| AC6 | Recommended approach, changes, dependencies, security | Not started | |
+| AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: one change added to the SMOP backend's change list during the build |
 | AC7 | Integration requirements per method | Not started | |
 | AC8 | Refund and void | Not started | |
 | AC9 | Saved cards and wallet linking | Not started | |
@@ -51,11 +51,30 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - How the SMOP backend authenticates to EPH (business-unit API key) and how EPH's callbacks to the SMOP backend are verified (HMAC signature with a time window).
 
 **Results**
-- Status: Not started
-- Shown:
-- Evidence:
+- Status: In progress
+- Shown: the SMOP backend side of the SMOP backend ↔ EPH connection, proven by tests against a mocked EPH:
+  - The SMOP backend authenticates to EPH with the business-unit API key as a Bearer token. The key comes from an environment variable and is read on every call, so a rotated key takes effect without a code change.
+  - Every call has a 10-second timeout. A timeout, a connection error, a 5xx or a success reply that can't be read means "result unknown", so the payment is never treated as failed. A 4xx is a rejection carrying EPH's error code.
+  - Logs carry only the method, path, status and error code, never the key or the request body.
+  - Amounts go to EPH with exactly two decimals. A total with a nonzero third decimal is refused, never rounded.
+  - The routing switch sends a shopper to Maya only when their email is on the allowlist (case-insensitive) and the channel (cards or Maya Wallet) is enabled. Shoppers with a linked Xendit PayMaya account stay on Xendit for the wallet. Everyone else stays on Xendit, unchanged.
+- Evidence: SMOP backend tests, run with `make pytest` (63 passed):
+  - `test_maya_client.py` (32): bearer key read at call time, timeout, quoted path segments, "result unknown" and rejection mapping, logs without the key or payload, amount formatting.
+  - `test_maya_routing.py` (18): every allowlist, channel and linked-account case.
+  - `test_maya_plugin.py` (8): gateway loaded, hidden from the shop and checkout gateway lists, order creation, `gateway_trans_id` written.
+  - `test_maya_checkout_payment_create.py` (3): Maya gateway and a 20-character `smop_trans_id`, no Xendit customer call, non-allowlisted shopper unchanged.
+  - `test_maya_checkout_complete.py` (1): `checkoutComplete` refuses a Maya payment.
+  - `test_maya_checkout.py` (1): the return URL is the signed check-order URL.
+  - The existing payment and Xendit regression tests give the same result before and after the change.
 - Findings:
+  - The Maya gateway is hidden from the shop's list of payment gateways. Shoppers reach it only through the switch in `checkoutPaymentCreate`, so the app keeps sending today's values. The checkout's gateway list already left it out.
+  - `checkoutComplete` refuses Maya payments, as it already does for iPay88. A Maya order is created only from EPH's callback, never on the app's word.
+  - `MAYA_ENABLED_CHANNELS` is the switch for Maya. The e-wallet plugin's PayMaya toggle doesn't apply to shoppers routed to Maya.
+  - `PAYMAYA` stays out of `MAYA_ENABLED_CHANNELS` on shared environments until the Maya Wallet checkout branch is built. Until then, the existing Xendit e-wallet view would handle a routed wallet payment.
 - Open items:
+  - EPH ↔ Maya connection and Maya key handling, in EPH.
+  - Verifying EPH's callbacks on the SMOP backend side (HMAC signature with a time window).
+  - An end-to-end call from the SMOP backend to a running EPH.
 
 ### AC2: Creating payments
 
@@ -125,10 +144,10 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - Anything the build changed or confirmed in those pages.
 
 **Results**
-- Status: Not started
+- Status: In progress
 - Shown:
 - Evidence:
-- Findings:
+- Findings: the build added one change to the SMOP backend's change list (Technical Specification, Section 4): `checkoutComplete` refuses a Maya payment, so a Maya order is created only from EPH's callback. The Maya plugin is also hidden from the shop's and the checkout's gateway lists.
 - Open items:
 
 ### AC7: Integration requirements per method
