@@ -113,10 +113,10 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 ## 6. omi-backend interfaces between tasks
 
 **Task 13 (Kazuya), used by Tasks 15 to 18:**
-- `PaymentGatewayPluginId.MAYA = "smop.payments.maya"` and `MayaPlugin`, registered in `PLUGINS`.
+- `PaymentGatewayPluginId.MAYA = "smop.payments.maya"` and `MayaPlugin`, registered in `PLUGINS`. Hidden from `shop.availablePaymentGateways` and the checkout gateway list; a payment gets the Maya gateway only from the reroute in `checkoutPaymentCreate`. `checkoutComplete` refuses a Maya payment: Maya orders come only from the EPH callback (Task 15).
 - `routing.maya_gateway_for(user, gateway, channel_code) -> str | None` and `routing.is_maya_card_user(user) -> bool`.
-- `client.EphClient`: `create_payment(payload)`, `get_payment_by_reference(reference)`, `save_card(customer_ref, card_token, return_url)`, `delete_card(customer_ref, card_id)`. Bearer `EPH_API_KEY`, 10 s timeout. `EphUnavailable` for timeouts, connection errors and 5xx; `EphRejected(code, status)` for 4xx.
-- `client.amount_str(Decimal) -> str`: exactly 2 places; `Payment.total` has 3 places, so `1500.500` → `"1500.50"`, and a nonzero third decimal raises `ValueError` (never rounded).
+- `client.EphClient`: `create_payment(payload)`, `get_payment_by_reference(reference)`, `save_card(customer_ref, card_token, return_url)`, `delete_card(customer_ref, card_id)`. Bearer `EPH_API_KEY` (read on every call), 10 s timeout, `customer_ref` and `card_id` quoted as path segments. `EphUnavailable` (result unknown) for timeouts, connection errors, any other `requests` failure, 5xx, and a 2xx reply that isn't a JSON object; `EphRejected(code, status)` for 4xx, with `code` `None` when the body has no string `code`. `delete_card` returns `None` for any 2xx.
+- `client.amount_str(Decimal) -> str`: exactly 2 places; `Payment.total` has 3 places, so `1500.500` → `"1500.50"`, and a nonzero third decimal raises `ValueError` (never rounded), as does any value it can't quantize (NaN, infinity, overflow).
 - `checkout.return_url_for(payment)` = `APP_BASE_URL` + the signed check-order URL from `XenditV3PaymentRequestMixin.get_loading_url`. Import the mixin inside `return_url_for`, not at the top of `checkout.py`: `views/main.py` (Task 16) and `views/xendit.py` (Task 18) import `checkout.py`, and `views/xendit.py` already imports `views/main.py`.
 
 **Task 14 (Kazuya), used by Task 15:** `saleor/payment/paid_notifications.py` with `PaidNotification` (protocol: `event`, `reference_id`, `payment_request_id`, `channel_code`, `outcome`), `create_order_once(...)`, `record_inactive_attempt(...)`, `handle_repeat(...)`. Xendit's behaviour is unchanged.
@@ -134,7 +134,7 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 
 check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded` or no `status` (every Xendit return) → the loader, as today.
 
-**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4.
+**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4. `MAYA_ENABLED_CHANNELS` is the only switch for Maya (the ewallet plugin's PayMaya toggle doesn't apply to routed shoppers); keep `PAYMAYA` out of it on shared environments until Task 18 lands.
 
 ## 7. Known staging work from the new gateway ID (not in the POC)
 
