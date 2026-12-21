@@ -32,6 +32,8 @@ We start from scratch, so every change should be reviewable on its own.
 6. Once a branch is pushed, add new commits. Don't rewrite history.
 7. Don't squash-merge.
 
+**Commit list first.** Before writing any code, show the dev the ordered list of planned commits: the exact one-line message, what each contains and its tests. Wait for their OK. If the list changes while building, proceed, and say what changed when the build is done.
+
 The commit message in each KICKOFFS task is the task's main commit. Split a task into more commits when it holds separable changes, for example a pinning test on unchanged code first, or a model and migration before the logic that uses it.
 
 Example:

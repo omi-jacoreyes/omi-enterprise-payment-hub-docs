@@ -8,7 +8,7 @@ Set up Claude once: EPH's committed `CLAUDE.md` comes from `claude/eph-CLAUDE.md
 
 Start every Claude session with:
 
-> Read `poc-team-pack/README.md`, `CONTRACTS.md`, `TESTING.md`, `LOCAL-SETUP.md` and Task N's section in `KICKOFFS.md` in `omi-enterprise-payment-hub-docs`, plus Task N's Maya pages in `MAYA-REFERENCES.md`. Follow the hard rules in the README. Then plan Task N before writing code. When Task N is committed, update the docs it affects (table in the docs repo's `CLAUDE.md`), including `POC-RESULTS.md` for the ACs it proves (README Section 7).
+> Read `poc-team-pack/README.md`, `CONTRACTS.md`, `TESTING.md`, `LOCAL-SETUP.md` and Task N's section in `KICKOFFS.md` in `omi-enterprise-payment-hub-docs`, plus Task N's Maya pages in `MAYA-REFERENCES.md`. Follow the hard rules in the README. Then plan Task N before writing code: show me the ordered list of commits you plan to make (the exact one-line message, what each contains and its tests) and wait for my OK. If the list changes while building, proceed, and tell me what changed when you're done building. When Task N is committed, update the docs it affects (table in the docs repo's `CLAUDE.md`), including `POC-RESULTS.md` for the ACs it proves (README Section 7).
 
 | File | Read it for |
 |---|---|
@@ -92,7 +92,7 @@ The demo says plainly that real webhook delivery and retries, the IP allowlist o
 6. No AI watermark in git. A commit message is exactly one line, `PRDV-24238 - Title Case Present-Tense Description`, with no trailers. Check with `git log -1 --format=%B` after every commit.
 7. Never push, merge to shared branches, open PRs, or touch staging/UAT/prod without the lead's go-ahead.
 8. **Maya keys are never read, printed, logged or stored by Claude or a subagent.** Each dev puts them in their own `.env`. Steps that need live keys are marked **(human runs)**. `make test` never loads `.env`.
-9. **Atomic commits, so the PR reads like a story.** One commit = one complete change with its tests; refactors and moves apart from behavior; ordered model/migration → logic → API → UI. Fold fixes into their commit before the first push; after that, add new commits and never rewrite history. No squash-merge. Details in `claude/eph-CLAUDE.md`.
+9. **Atomic commits, so the PR reads like a story.** One commit = one complete change with its tests; refactors and moves apart from behavior; ordered model/migration → logic → API → UI. Fold fixes into their commit before the first push; after that, add new commits and never rewrite history. No squash-merge. Show the dev the planned commits before writing code; if they change while building, proceed and report the changes at the end. Details in `claude/eph-CLAUDE.md`.
 10. **Docs are part of "done".** Before a task is done, the same session updates the docs it affects in the docs repo (table in its `CLAUDE.md`: decisions, contracts, design, POC results, setup), commits them on a `docs/PRDV-XXXXX-<topic>` branch, and Claude hands the dev the push command and PR link; the dev opens the docs PR with the other dev as reviewer, so both of you see new docs. Never commit to the docs repo's `main` directly. The code PR links the docs PR.
 
 Repo gotchas:
