@@ -17,7 +17,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 | AC3 | Endpoint spec for the app team | Not started | |
 | AC4 | Payment status handling | Not started | |
 | AC5 | Errors, limits and sandbox gaps | Not started | |
-| AC6 | Recommended approach, changes, dependencies, security | Not started | |
+| AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: one change added to the SMOP backend's change list during the build |
 | AC7 | Integration requirements per method | Not started | |
 | AC8 | Refund and void | Not started | |
 | AC9 | Saved cards and wallet linking | Not started | |
@@ -144,10 +144,10 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - Anything the build changed or confirmed in those pages.
 
 **Results**
-- Status: Not started
+- Status: In progress
 - Shown:
 - Evidence:
-- Findings:
+- Findings: the build added one change to the SMOP backend's change list (Technical Specification, Section 4): `checkoutComplete` refuses a Maya payment, so a Maya order is created only from EPH's callback. The Maya plugin is also hidden from the shop's and the checkout's gateway lists.
 - Open items:
 
 ### AC7: Integration requirements per method

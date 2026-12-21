@@ -193,7 +193,8 @@ Any other change is logged in `payment_event` and ignored. For omi-backend, `cha
 | Change | Where it lands |
 |---|---|
 | Allowlist check, and the Maya gateway recorded on the Payment row | `checkoutPaymentCreate` (`graphql/payment/mutations.py`) |
-| A minimal Maya Saleor plugin, so the gateway passes the existing gateway checks | New `saleor/payment/gateways/maya/plugin.py`, added to the plugin list in settings, enabled per environment |
+| A minimal Maya Saleor plugin, so the gateway passes the existing gateway checks. It is hidden from the shop's and the checkout's gateway lists: shoppers reach Maya only through the allowlist check | New `saleor/payment/gateways/maya/plugin.py`, added to the plugin list in settings, enabled per environment |
+| `checkoutComplete` refuses a Maya payment, as it does for iPay88: a Maya order is created only from the service's callback | `CheckoutComplete` (`graphql/checkout/mutations.py`) |
 | Maya Wallet branch, before the Xendit customer check | Existing `xendit-checkout` view. Users with a linked Xendit PayMaya account stay on Xendit (`xendit-subsequent-charge`), because wallet linking is out of scope |
 | Card branch: accepts the app's Maya card token (with "save this card") or a saved card's `token_id`; a saved card is looked up by `token_id`, the logged-in user and the Maya marker, then charged through the service | Existing `POST /api/payments/checkout` view. The Xendit checks there and in the Xendit card view also gain the user filter and reject Maya cards |
 | Maya added to the gateway list that generates `smop_trans_id` | `checkoutPaymentCreate` (`graphql/payment/mutations.py`): today `smop_trans_id` is only generated for the gateways in that list, and it is the reference sent to Maya |
