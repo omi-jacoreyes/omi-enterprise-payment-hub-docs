@@ -94,8 +94,12 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `ProviderCard`: `provider_card_token`, `state`, `masked_number`, `brand`, `expiry_month`, `expiry_year`, `is_default`, `verification_url`.
 - `CreatePaymentRequest`: `merchant_account`, `method`, `reference`, `amount`, `return_url`, `card_token`, `provider_customer_id`, `provider_card_token`.
 - `ProviderTimeout` (timeout, connection error **or 5xx**: the result is unknown) and `ProviderError(code, message, http_status)` (4xx only).
-- `PaymentProvider` protocol: `create`, `get_status(merchant_account, method, provider_payment_id)`, `find_by_reference(merchant_account, method, reference) -> list`, `verify_webhook`, `create_customer`, `link_card`, `get_card`, `delete_card`. `get_provider(merchant_account)`.
+- `PaymentProvider` protocol: `create`, `get_status(merchant_account, method, provider_payment_id)`, `find_by_reference(merchant_account, method, reference) -> list`, `verify_webhook(merchant_account, headers, body, source_ip) -> ProviderPayment | None`, `create_customer`, `link_card`, `get_card`, `delete_card`.
+- `verify_webhook` returns `None` only when verification fails. A verified body that isn't a payment returns a snapshot with `status=None` and no reference, so it is audited and gets a 200.
+- `get_provider(merchant_account)` imports `MayaProvider` inside the function: `maya/provider.py` imports `base.py`, so a top-level import is circular.
 - `credentials.maya_keys(merchant_account, "vault" | "pwm")` reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_{PUBLIC|SECRET}_KEY`.
+
+**Task 3 (`eph/business_units/services.py`):** `get_merchant_account(business_unit, code | None)`. Task 8 adds `get_merchant_account_by_code(provider, code)`, because the webhook URL has no business unit.
 
 **Task 5 (`eph/callbacks/services.py`): Task 5a (Jaco) builds `sign`, `enqueue`, `deliver`, `try_inline` and `cancel_pending`; Task 5b (Kazuya) builds `sweep`.**
 - `enqueue(business_unit, type, object_key, object_payload, *, payment=None, saved_card=None, refund=None, delay_seconds=0, now) -> UUID | None`, called inside the caller's `transaction.atomic()`; a duplicate returns `None`. `object_key` is `"payment"`, `"card"` or `"refund"`, the body key in Section 3.
@@ -104,11 +108,13 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `sign(secret, timestamp, body) -> str` in `signing.py`.
 
 **Tasks 6 and 7 (`eph/payments/services.py`), used by Tasks 8 to 12:**
-- `create_payment(business_unit, CreatePaymentInput) -> (Payment, created: bool)`, `get_payment`, `get_payment_by_reference`, `payment_object(payment) -> dict`.
+- `create_payment(business_unit, CreatePaymentInput) -> (Payment, created: bool)`, `get_payment`, `get_payment_by_reference`; `payment_object(payment) -> dict` in `eph/payments/objects.py`.
+- `adopt_match(payment, results: list[ProviderPayment]) -> ProviderPayment | None` (Task 6, reused by Task 9): exactly one result with the same amount and currency → saves its Maya ID and `redirect_url` and returns it. Results but not exactly one match → `EPH-ALERT rrn mismatch`, returns `None`. An empty list → `None`, no alert; each caller decides what empty means. The caller applies the returned status.
 - `apply_provider_status(payment_id, snapshot, source, now) -> UUID | None` (the outbox `event_id` to try inline).
+- `apply_webhook(merchant_account, snapshot, now) -> UUID | None` (Task 8, Kazuya adds it as its own function): finds the payment by merchant account and reference and calls `apply_provider_status` with source `webhook`. No match, a `C-` reference included → one audit `payment_event` with no payment, returns `None`.
 - `encode_id(prefix, uuid)` / `decode_id(prefix, str)` in `eph/api/ids.py`; `append_query(url, **params)` in `eph/api/redirects.py` (never re-encodes the existing query).
 
-**Task 10 (`eph/cards/services.py`), used by Task 11:** `get_or_create_customer`, `start_pay_and_save`, `get_chargeable_card`, `refresh_card_from_provider(card_id, source, now)`, `on_payment_succeeded`, `card_object`.
+**Task 10 (`eph/cards/services.py`), used by Task 11:** `get_or_create_customer`, `start_pay_and_save`, `get_chargeable_card`, `refresh_card_from_provider(card_id, source, now)`, `on_payment_succeeded`; `card_object` in `eph/cards/objects.py`.
 
 ## 6. omi-backend interfaces between tasks
 

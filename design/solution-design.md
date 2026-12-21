@@ -80,10 +80,9 @@ Option C supersedes the earlier ADR decision (package plus gateway in omi-backen
 The requery is a scheduled entry point that calls `payments`; it is not a module of its own.
 
 **Module rules:**
-- A module's tables are read and written only by that module.
-- Other modules call its public functions (one `services` file per module), never its models.
-- Foreign keys may cross modules as database constraints (for example `payment` → `saved_card`); reads and writes still go through the owning module's `services`.
-- Only `providers.maya` imports Maya-specific code, so a second provider later is a new module behind the same interface.
+- Only code inside a module writes its tables. Other modules call its public functions (one `services` file per module).
+- Foreign keys may cross modules (for example `payment` → `saved_card`), and reading through one is fine, in either direction. For example, the card requery checks whether the card's payment succeeded.
+- Only `providers.maya` contains Maya-specific code, so a second provider later is a new module behind the same interface. The provider interface picks the provider for a merchant account; that is the only other place that names Maya.
 - These rules are enforced in code review for v1.
 
 ## 5. Payment flows
@@ -201,6 +200,8 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
   - All our repos are on Serverless Framework v3. Our understanding, from public announcements and not yet checked for SM, is that v3 no longer gets updates and v4 needs a paid license for a company of SM's size.
   - AWS SAM is free and already used in `omi-epos-file-encryptor`.
   - DevOps picks the deploy tool for the new service.
+  - How database migrations run on staging and production: is there a runner with access to the database? If not, we add a small function that runs them. The command that creates a business unit prints its API key once, so it must not run anywhere that logs its output.
+  - The deployed package contains only the application code, `manage.py` and the production requirements. The demo page and the tests stay out.
 
 **Cost:**
 - The main cost drivers are Multi-AZ RDS and RDS Proxy, not Lambda.
@@ -342,6 +343,7 @@ Lighter alternative: Django Ninja, which writes endpoints as typed functions and
 | How the app gets Maya's public key: an omi-backend config endpoint or the app's own config | SMOne app team, us | Needed for the app integration spec. PCI: the card form in the app is SAQ A-EP; ask security whether SM has a current SAQ A-EP (today's Xendit card page is served by omi-backend) |
 | Can Maya Checkout, or another page Maya hosts, save a card to a Vault customer? | Maya | Not needed for the POC (the app team builds the card form, and the demo uses a test page). Worth knowing later, because Maya's hosted page would be SAQ A |
 | Deploy tool for the new service (Section 6); whether CloudFront fronts the custom domain | DevOps | Ask with the DevOps request |
+| How database migrations and the business unit setup command run on staging and production (Section 6) | DevOps | Our design names no runner yet. Ask with the DevOps request |
 | Is Sentry still active, and should the service use it? | DevOps | `SENTRY_DSN` exists in omi-backend settings; whether it is live is unconfirmed |
 | SMOne app team's integration date | Product | Not confirmed yet |
 

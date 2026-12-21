@@ -12,12 +12,12 @@ Docs live in the sibling repo `../omi-enterprise-payment-hub-docs` (start sessio
 4. **Maya keys are never read, printed, logged or stored by Claude or a subagent.** Never open `.env`. Steps that need live keys are **(human runs)**.
 5. Never commit `docs/superpowers/` or `docs/postman/`. Add files by name; never `git add -A` / `git add .`.
 6. Never push, merge to shared branches, open PRs or touch staging/UAT/prod without the lead's go-ahead. Claude never pushes; each dev pushes their own branches.
-7. Modules: a module's tables are written only through its own `services.py`; only `eph/providers/maya/` knows about Maya.
+7. Modules: only code inside a module writes its tables; other modules call its `services.py`. Reading through a foreign key is fine. Only `eph/providers/maya/` knows about Maya, except `get_provider`, which picks the provider. The layout is in `README.md`; update it when you add a folder.
 8. Money: a Maya timeout, connection error or 5xx means "maybe charged": look it up by reference first, and never send a saved-card charge twice. A Maya record whose amount or currency differs from ours is never applied.
 
 ## Commands (Docker; never bare `python` / `pytest` on the host)
 
-- Anyone, Claude included (no `.env`): `make db`, `make test ARGS="…"`, `make manage ARGS="…"`, `make schema` (after any endpoint change; commit `openapi.yaml`), `make lint`.
+- Anyone, Claude included (no `.env`): `make db`, `make build` (after a requirements change), `make test ARGS="…"`, `make manage ARGS="…"`, `make schema` (after any endpoint change; commit `openapi.yaml`), `make lint`.
 - Human only (loads `.env`): `make up`, `make logs`, `make down`, `make reset`.
 
 ## Commits: atomic, so the PR reads like a story
@@ -31,6 +31,8 @@ We start from scratch, so every change should be reviewable on its own.
 5. Before the first push, fold typo and bug fixes into the commit they belong to.
 6. Once a branch is pushed, add new commits. Don't rewrite history.
 7. Don't squash-merge.
+
+**Commit list first.** Before writing any code, show the dev the ordered list of planned commits: the exact one-line message, what each contains and its tests. Wait for their OK. If the list changes while building, proceed, and say what changed when the build is done.
 
 The commit message in each KICKOFFS task is the task's main commit. Split a task into more commits when it holds separable changes, for example a pinning test on unchanged code first, or a model and migration before the logic that uses it.
 

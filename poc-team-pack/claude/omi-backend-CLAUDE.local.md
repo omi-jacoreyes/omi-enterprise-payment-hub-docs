@@ -32,6 +32,8 @@ This ticket adds Maya payments to omi-backend through the Enterprise Payment Hub
 6. Once a branch is pushed, add new commits. Don't rewrite history.
 7. Don't squash-merge.
 
+**Commit list first.** Before writing any code, show the dev the ordered list of planned commits: the exact one-line message, what each contains and its tests. Wait for their OK. If the list changes while building, proceed, and say what changed when the build is done.
+
 The commit message in each KICKOFFS task is the task's main commit. Split it when it holds separable changes; a pinning test on unchanged code goes in its own commit first.
 
 ## Keep the docs current

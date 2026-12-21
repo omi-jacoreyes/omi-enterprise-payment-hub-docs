@@ -13,6 +13,8 @@ Other rules:
 - Mock Maya with `responses` and the recorded fixtures. A test that must prove "Maya was not called" registers no Maya routes and asserts `len(responses.calls) == 0`: an unregistered call raises `ConnectionError`, which `MayaHttp` turns into `ProviderTimeout`, so code that catches it would pass without the count. Count `responses.calls` for "one Maya call" too.
 - Check alerts with `caplog` (`EPH-ALERT …`, `MAYA-ALERT …`).
 - Time: pass `now` in; don't patch the clock.
+- **Where EPH tests go:** `tests/<module>/`, HTTP endpoints in `tests/api/`, and tests that span modules at the `tests/` root. Every test folder has an `__init__.py`. Factories are in `tests/factories.py` (Task 2).
+- **Fixtures used by more than one folder** go in `tests/conftest.py`: Task 4 adds `maya` and `merchant_account`, Task 6 adds `api` and `pending_payment`. Reuse them; don't write a second version.
 
 ## 2. The five failure modes each have a test
 
