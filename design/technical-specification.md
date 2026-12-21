@@ -107,7 +107,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /webhooks/maya/{merchant_account}` | Maya webhooks for that merchant account. |
+| `POST /webhooks/maya/{merchant_account_code}` | Maya webhooks for that merchant account. |
 | `GET /return/{payment_id}` | Where Maya sends the shopper back. The service asks Maya for the status, then redirects to the business unit's `return_url` with `status` added. |
 | `GET /return/cards/{card_id}` | Where Maya sends the shopper back after saving a card. The service reads the card's state from Maya, sends `card.saved` or `card.save_failed`, then redirects to the `return_url` given when saving, with `status` added. |
 
@@ -155,7 +155,11 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 
 **Keys and constraints** (all in the first migration; changing them after go-live means rewriting data):
 - **IDs:** UUID for `payment`, `refund`, `saved_card` and the outbox `event_id`, because they appear in unauthenticated return URLs and in values omi-backend stores. The other tables use bigint.
+- **Table names** are exactly the names in the table above (`payment`, `merchant_account`), not the framework's defaults, so hand-written SQL and database grants match this page.
 - **Unique:**
+  - `business_unit`: `code`
+  - `api_key`: key prefix
+  - `merchant_account`: (provider, code), because the webhook URL identifies the account by its code alone. At most one default account per business unit
   - `payment`: (business unit, `reference`); (merchant account, `request_reference_number`); (merchant account, `provider_payment_id`) where set
   - `refund`: (payment, idempotency key); `request_reference_number` and `provider_refund_id` where set
   - `customer`: (merchant account, `customer_ref`)

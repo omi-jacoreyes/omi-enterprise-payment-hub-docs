@@ -67,7 +67,7 @@ The demo says plainly that real webhook delivery and retries, the IP allowlist o
 
 ## 4. Decisions already made (don't reopen)
 
-- **EPH is its own app with its own database**, built as a modular monolith: `business_units`, `payments`, `cards`, `providers.maya`, `callbacks`, plus `api`. A module's tables are written only through its own `services.py`; only `providers/maya/` knows about Maya.
+- **EPH is its own app with its own database**, built as a modular monolith: `business_units`, `payments`, `cards`, `providers.maya`, `callbacks`, plus `api`. Only code inside a module writes its tables; other modules call its `services.py`. Foreign keys may cross modules, and reading through one is fine, in either direction. Only `providers/maya/` knows about Maya (`get_provider` picks it). The folder layout is in the EPH repo's `README.md`.
 - **Django 5.2 + DRF + drf-spectacular**, Python 3.12, psycopg 3, Mangum as the AWS entry point (later).
 - **Maya payments use their own gateway ID** in omi-backend, `smop.payments.maya` (ADR 0001 in the app repo). A minimal Maya plugin is required, because `complete_checkout` looks up the plugin by `payment.gateway`.
 - **The reference sent to Maya is `smop_trans_id`**, unchanged, as `requestReferenceNumber` (Maya echoes it; underscores confirmed in sandbox).
