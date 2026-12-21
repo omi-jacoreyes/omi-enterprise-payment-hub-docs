@@ -17,7 +17,7 @@ Docs live in the sibling repo `../omi-enterprise-payment-hub-docs` (start sessio
 
 ## Commands (Docker; never bare `python` / `pytest` on the host)
 
-- Anyone, Claude included (no `.env`): `make db`, `make test ARGS="…"`, `make manage ARGS="…"`, `make schema` (after any endpoint change; commit `openapi.yaml`), `make lint`.
+- Anyone, Claude included (no `.env`): `make db`, `make build` (after a requirements change), `make test ARGS="…"`, `make manage ARGS="…"`, `make schema` (after any endpoint change; commit `openapi.yaml`), `make lint`.
 - Human only (loads `.env`): `make up`, `make logs`, `make down`, `make reset`.
 
 ## Commits: atomic, so the PR reads like a story

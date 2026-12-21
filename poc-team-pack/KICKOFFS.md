@@ -12,10 +12,10 @@ Each task says which step of the build ladder it uses: 2 = reuse what's in the r
 
 Ladder 6 (new repo), 3 for everything inside.
 
-- **Build:** `requirements*.txt` (exact `==` pins, Django 5.2.x latest patch), `pyproject.toml` (ruff, black, pytest settings), `Makefile` (targets in `LOCAL-SETUP.md` Section 3), `Dockerfile` (`python:3.12-slim`), `.dockerignore` (`.env`, `.git`), `docker-compose.yml` (`db`, `app`, `scheduler`, `demo`, and `test` with no `env_file`; `app` and `scheduler` get `extra_hosts` for `host.docker.internal`; `db` uses trust auth on `127.0.0.1:5433`), `.env.example` (names only), `.gitignore`, `README.md`, `CLAUDE.md` (copied from the docs repo's `poc-team-pack/claude/eph-CLAUDE.md`), `GLOSSARY.md` and `docs/adr/0001-maya-payments-use-own-gateway-id.md` (the repo copies count from now on), `eph/settings.py`, `urls.py`, `asgi.py`, `lambda_handler.py` (`Mangum(get_asgi_application(), lifespan="off")`), `eph/api/errors.py` (`EphError(code, message, status)`, `eph_exception_handler`), `/healthz`, `/v1/schema/`, `/v1/docs/`.
+- **Build:** `requirements*.txt` (exact `==` pins, Django 5.2.x latest patch), `pyproject.toml` (ruff, black, pytest settings), `Makefile` (targets in `LOCAL-SETUP.md` Section 3), `Dockerfile` (`python:3.12-slim`), `.dockerignore` (`.env`, `.git`), `docker-compose.yml` (`db`, `app`, `scheduler`, `demo`, and `test` with no `env_file`; `app` and `scheduler` get `extra_hosts` for `host.docker.internal`; `app`, `scheduler` and `demo` sit in the profile `stack`, and `make up` leaves `scheduler` out until Task 9; `db` uses trust auth on `127.0.0.1:5433`), `.env.example` (names only), `.gitignore`, `README.md`, `CLAUDE.md` (copied from the docs repo's `poc-team-pack/claude/eph-CLAUDE.md`), `GLOSSARY.md` and `docs/adr/0001-maya-payments-use-own-gateway-id.md` (the repo copies count from now on), `eph/settings.py`, `urls.py`, `asgi.py`, `lambda_handler.py` (`Mangum(get_asgi_application(), lifespan="off")`), `eph/api/errors.py` (`EphError(code, message, status)`, `eph_exception_handler`), `/healthz`, `/v1/schema/`, `/v1/docs/`.
 - **Tests:** `test_healthz_returns_ok`, `test_eph_error_renders_code_and_message`, `test_drf_validation_error_uses_validation_error_code`, `test_not_authenticated_maps_to_unauthorized`, `test_lambda_handler_serves_healthz` (sample API Gateway v2 event from `tests/aws_events.py`).
 - **Then (human runs):** `make up` and open `http://127.0.0.1:8010/healthz` from the host, to prove the stack starts in one command.
-- **Commit:** `PRDV-24238 - Add EPH Project Skeleton`
+- **Commits:** `PRDV-24238 - Add EPH Project Skeleton`, `Add API Error Format`, `Add OpenAPI Schema And Swagger Docs`, `Add Lambda Entry Point`, `Add Repo Rules, Glossary And Gateway ADR`
 
 ### Task 2: Data model and constraints (Jaco, Dec 22)
 
@@ -99,6 +99,7 @@ Ladder 5 (`cryptography` for RSA) + 6. Never registered with Maya in the POC. Br
 Ladder 3 (a management command; later an EventBridge Lambda). Same branch as Task 8; Task 5b's `sweep` lands with it.
 
 - **Build:** `requery_pending_payments(now, older_than=5 min, batch_size=50)`: `get_status` by Maya ID, or `find_by_reference` (adopt only one matching result) when there is none; apply with source `requery`; one timeout doesn't stop the batch. `run_once(now)` runs the payment requery, the card requery (Task 11) and `sweep`. Command `eph_run_scheduled [--loop SECONDS]`; `scheduled_handler` in `lambda_handler.py`.
+- **Also:** add `scheduler` to `make up` in the `Makefile`, and update `LOCAL-SETUP.md` Sections 1 and 3.
 - **Tests:** skips payments younger than 5 min; a success is delivered by the sweep in the same run; stays pending while Maya is pending; never expires from our own clock (2 hours old, Maya pending → pending); continues after one timeout; no Maya ID → reference lookup; reference lookup with a foreign amount not adopted; two matches → alert, pending; adopts a saved-card payment left pending by a create timeout (no charge call); `scheduled_handler` runs once.
 - **Commit:** `PRDV-24238 - Add Scheduled Requery And Sweeper Runner`
 

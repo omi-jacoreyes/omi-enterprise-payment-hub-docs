@@ -8,7 +8,7 @@ EPH and omi-backend both run in Docker on your machine. Values never go in this 
 |---|---|---|
 | EPH `db` (Postgres 16) | EPH compose | `127.0.0.1:5433` (separate from the omi-backend / MBOS Postgres) |
 | EPH `app` (Django runserver, code mounted, reloads on save) | EPH compose | `http://127.0.0.1:8010` |
-| EPH `scheduler` (`eph_run_scheduled --loop 60`: requery and sweeper) | EPH compose | none |
+| EPH `scheduler` (`eph_run_scheduled --loop 60`: requery and sweeper; `make up` starts it from Task 9 on) | EPH compose | none |
 | EPH `demo` (the demo page, never deployed) | EPH compose | `http://127.0.0.1:8090` |
 | EPH `test` (pytest and manage commands; profile `tools`, no `.env`) | `make test` / `make manage` | none |
 | omi-backend | its own Docker setup, as today | `http://127.0.0.1:8000` |
@@ -28,13 +28,16 @@ EPH and omi-backend both run in Docker on your machine. Values never go in this 
 | Target | What | Who |
 |---|---|---|
 | `make db` | Start only the database | anyone, Claude included |
+| `make build` | Rebuilds the `test` image. Run it after pulling a change to `requirements*.txt` | anyone, Claude included |
 | `make test ARGS="…"` | `docker compose run --rm test pytest`. No `.env`: the `test` service generates `EPH_SECRET_KEY` at start, and `tests/conftest.py` sets test secrets with `secrets.token_hex` | anyone, Claude included |
 | `make manage ARGS="…"` | `python manage.py …` in the `test` service (`makemigrations`, `migrate`, …). No `.env` | anyone, Claude included |
 | `make schema` | Re-exports `openapi.yaml` | anyone, Claude included |
 | `make lint` | ruff + black --check in the `test` service | anyone, Claude included |
-| `make up` | Builds and starts `db`, `app`, `scheduler` and `demo`, with `.env` | **human only** |
+| `make up` | Builds and starts `db`, `app` and `demo`, with `.env` (Task 9 adds `scheduler`) | **human only** |
 | `make logs` / `make down` | Follow logs / stop the stack | **human only** |
 | `make reset` | `docker compose down -v`: wipes the local EPH database (for a clean demo rehearsal) | **human only** |
+
+`app`, `scheduler` and `demo` are in the compose profile `stack`, so the targets that need no `.env` also work when the file is missing. For a direct `docker compose` command on the stack, add `--profile stack`.
 
 Never run bare `python` or `pytest` on the host for EPH.
 
