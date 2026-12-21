@@ -37,7 +37,7 @@ Design background: `design/solution-design.md` (SD) and `design/technical-specif
 
 ## 2. Done means
 
-The Jan 8 leadership demo shows items 1, 2 and 7, run locally against Maya's public sandbox. The POC is done when the staging run-through (Jan 25 to 28) shows all of these, still on Maya's public sandbox:
+The Jan 8 leadership demo shows items 1, 2 and 7, run locally against Maya's public sandbox. The POC is done when **both** are true: the staging run-through (Jan 25 to 28) shows all of these, still on Maya's public sandbox, **and** the "POC Results" page is complete in Confluence (Section 7). Both devs write it:
 
 1. **Maya Wallet, one-time:** the success account pays, omi-backend creates one order and shows the completed page. The insufficient-balance account shows the failed page and creates no order.
 2. **Card with 3DS:** the right 3DS password passes; a wrong one fails.
@@ -105,9 +105,9 @@ Repo gotchas:
 | Part | Jaco | Kazuya |
 |---|---|---|
 | **Demo slice**, Dec 21 to Jan 7 (card with 3DS and Maya Wallet, end to end, locally) | **EPH core:** Task 1 (Dec 21), Task 2 (Dec 22), Task 3 (Dec 23), Task 4 (Dec 28), Task 6 (Dec 29), Task 5a and Task 7 (Jan 4 to 5). Records the Vault fixtures. Reviews Tasks 12 to 16 and 18. Jan 6: integration with Kazuya; Jan 7: rehearsal. | **omi-backend:** Task 13 (Dec 21 to 22), Task 14 (Dec 23), Task 15 (Dec 28), Task 16 (Dec 29), Task 18 (Jan 4); tests mock EPH from `CONTRACTS.md`. **EPH:** Task 12 (client part Jan 4, wiring Jan 5 after Task 7). Records the Pay with Maya fixtures (`TESTING.md` Section 3). The Task 20 demo page (Jan 6 to 7) and integration on Jan 6. |
-| **Leadership demo**, Jan 8, local | Runs the card part | Runs the wallet part |
-| **Complete the build**, Jan 11 to Jan 22 | Task 10 (Jan 11 to 13), Task 11 (Jan 14 to 18), app integration spec (Jan 19 to 22). Staging deploy with DevOps, alongside (Jan 18 to 22). Task 21 only if Maya's API arrived by Jan 15. Reviews Tasks 8, 9, 5b and 17. | **EPH:** Task 8 (Jan 11 to 12), Task 9 with Task 5b, the outbox sweeper (Jan 13 to 14). **omi-backend:** Task 17 from Jan 15 (reviewed by Jaco). Live wallet runs. Write-ups: QR Ph (check whether the Pay with Maya sandbox supports it; otherwise on paper), wallet linking. |
-| **Staging run-through**, Jan 25 to 28 | Task 20 runbook, regression matrix and rollback drill on staging. Staging ready Jan 29 | Wallet part of the run-through |
+| **Leadership demo**, Jan 8, local | Runs the card part. After the demo, pastes the first version of the results page into Confluence | Runs the wallet part |
+| **Complete the build**, Jan 11 to Jan 22 | Task 10 (Jan 11 to 13), Task 11 (Jan 14 to 18), app integration spec (Jan 19 to 22). Staging deploy with DevOps, alongside (Jan 18 to 22). Task 21 only if Maya's API arrived by Jan 15. Write-ups: refunds and voids (AC8), Maya environments (AC12), the settlement-report reference check (AC10). Reviews Tasks 8, 9, 5b and 17. | **EPH:** Task 8 (Jan 11 to 12), Task 9 with Task 5b, the outbox sweeper (Jan 13 to 14). **omi-backend:** Task 17 from Jan 15 (reviewed by Jaco). Live wallet runs. Write-ups: QR Ph (check whether the Pay with Maya sandbox supports it; otherwise on paper), wallet linking (AC9), authorize and capture (AC11). |
+| **Staging run-through**, Jan 25 to 28 | Task 20 runbook, regression matrix and rollback drill on staging. Staging ready Jan 29. After the run-through, pastes the final results page into Confluence | Wallet part of the run-through |
 | **App team session prep**, Jan 25 to 29 | Final spec, deck and script; spec sent to the SMOne app team about Jan 27 | Allowlisted test shoppers, Postman |
 | **Tech discussion with the SMOne app team**, Feb 2 or 3 | Presents how the app consumes the flows | Joins for the wallet and saved-card questions |
 
@@ -123,6 +123,8 @@ After the tech discussion: staging hardening (Task 19 and the gateway follow-ups
 ## 7. Keep `POC-RESULTS.md` current (every task, every stage)
 
 `POC-RESULTS.md` is pasted into Confluence as the "POC Results" page, so it must always show where the POC stands. It is never written all at once at the end.
+
+**Writing and pasting:** both devs write their results here, in the repo. **Only Jaco pastes into Confluence**, always from `main`, so nobody overwrites the page: a first version after the Jan 8 demo, and the final one after the Jan 25 to 28 staging run-through. Never edit the Confluence page directly; change it here and paste again.
 
 **When:** after a task's commit lands (and after each write-up or human-run check), the same session updates the sections the task proves, then commits in this docs repo: `PRDV-24238 - Update POC Results For Task N`.
 
@@ -143,11 +145,11 @@ After the tech discussion: staging hardening (Task 19 and the gateway follow-ups
 | Tasks 5a, 5b, 7, 8, 9, 15; Task 20 human-run checks | AC4 |
 | Task 4 error mapping; Task 20 human-run checks (`TESTING.md` Section 4) | AC5 |
 | Any change to `design/` | AC6 |
-| Task 21 or the refund write-up | AC8 |
+| Task 21 or the refund write-up (Jaco) | AC8 |
 | Tasks 10, 11, 17; wallet-linking write-up | AC9 |
-| Task 15 (fields copied to the SMOP payment); settlement-report reference check | AC10 |
-| Authorize-and-capture write-up | AC11 |
-| Maya environment and merchant-account answers | AC12 |
+| Task 15 (fields copied to the SMOP payment); settlement-report reference check (Jaco) | AC10 |
+| Authorize-and-capture write-up (Kazuya) | AC11 |
+| Maya environment and merchant-account answers (Jaco) | AC12 |
 | Task 20 run-through | Demo scenarios table, Summary, Risks, Next steps, Overall recommendation |
 
 **Rules (the page goes to Confluence):** no dates and no people's names or roles ("the PO decided"): state results impersonally. Write "Section 5.4", never "§5.4". No keys, `.env` values, test card numbers or passwords, and no commercial figures. Keep the "What to show or discuss" lists as agreed; if scope changes, change the list and say why under Findings.
