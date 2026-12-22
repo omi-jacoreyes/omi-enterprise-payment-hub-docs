@@ -132,6 +132,35 @@ Ladder 2 (reuses `MayaHttp`, the mapping, `create_payment` and the return route)
 - **Live check (Kazuya runs, own `.env`):** create a wallet payment with an `EPHPOC-` reference, pay with Maya's success account, open the return route, `GET /v1/payments/{id}`. Repeat with the insufficient-balance account. Record in the ticket whether wallet payments return `receiptNumber` / `approvalCode`.
 - **Commit:** `PRDV-24238 - Add Maya Wallet One-Time Payment`
 
+### Task 22: Load secrets from AWS Secrets Manager (Jaco, by Jan 15)
+
+Ladder 5 (`boto3`, new pin in `requirements.txt`). Needed before the first staging deploy on Jan 18, so it does not move if cards are behind at the Jan 15 checkpoint. Needs no AWS access and no Maya keys to build: tests use a fake client.
+
+- **Why:** Solution Design Section 6 says EPH reads its secrets from Secrets Manager at runtime. Today the code reads only environment variables. The names and the code that reads them (`get_callback_secret`, `maya_keys`, `EPH_SECRET_KEY`) stay as they are; this task fills those variables at start-up.
+- **Build:** `eph/secrets_loader.py` with `load_secrets()`, called at the top of `eph/settings.py` before anything is read, so the API, the scheduled job and `manage.py` all get it. Three plain settings, set by the deploy file:
+  - `EPH_SECRET_IDS`: comma-separated entry names. Each entry is a JSON object of variable name to value, copied into `os.environ`.
+  - `EPH_DATABASE_SECRET_ID`: the entry with the database role's `username` and `password`.
+  - `EPH_DATABASE_ENDPOINT`: `host:port/name` of the RDS Proxy and database. With the entry above it builds `DATABASE_URL` (user and password URL-quoted, `sslmode=require`).
+- **Behaviour:** with `EPH_SECRET_IDS` and `EPH_DATABASE_SECRET_ID` unset (local, tests) it does nothing, never imports `boto3`, and `.env` works as today. A missing, unreadable or malformed entry stops the start-up with an error that names the entry and never a value. Values are read once per container, so a changed secret needs a new deploy or restart. The migration runner uses the same code with the migration role's entry.
+- **Tests** (`tests/test_secrets_loader.py`, values from `secrets.token_hex`): nothing set → no AWS call and the environment is unchanged; every entry is loaded; a database password with `@`, `/` and `%` survives `dj_database_url.parse`; a missing entry and invalid JSON raise with the entry name; no secret value appears in the error or the logs; `eph.settings` loads the secrets before reading them (fresh process with a fake client).
+- **Docs:** add the three names to `LOCAL-SETUP.md` Section 4 as "not set locally".
+- **Later:** when SM has its own Maya account, the values in the Maya entries change. The names and the code don't.
+- **Commit:** `PRDV-24238 - Load Secrets From AWS Secrets Manager`
+
+### Task 23: Table access for the app's database role (Jaco, by Jan 15)
+
+Ladder 4 (Postgres grants). Needed for the first staging deploy, like Task 22.
+
+- **Why:** Technical Specification Section 3 says the app's role can't update or delete `payment_event`. DevOps creates the two roles, but the tables exist only after the first migration, so the grants are ours.
+- **Build:** the command `eph_grant_app_access --role <app role>` (`eph/business_units/management/commands/`), run with the **migration role** after every `migrate`. In one transaction it revokes the app role's access to EPH's tables, then grants it again:
+  - `payment_event`: `SELECT` and `INSERT` only.
+  - Every other EPH table (from Django's models, so a new table is covered): `SELECT`, `INSERT`, `UPDATE`. No `DELETE`, because the design marks rows removed and never deletes them.
+  - The role name is quoted with `psycopg.sql.Identifier`. A role that doesn't exist fails with a clear message.
+- **Watch:** a role that owns the tables ignores these grants, so the app must never connect as the migration role. Grants only cover tables that exist, so a new table is unreadable to the app until the command runs again: it belongs in the same step as `migrate`.
+- **Tests** (`tests/business_units/test_grant_app_access.py`; create a role inside the test transaction and use `SET LOCAL ROLE`, no `transaction=True`): the app role adds and reads a `payment_event` row; `UPDATE`, `DELETE` and `TRUNCATE` on it are refused; it adds and updates a payment and locks it with `SELECT … FOR UPDATE`; `DELETE` on a payment is refused; an earlier `GRANT ALL` is removed; running twice gives the same result; unknown role → clear error.
+- **On staging (human runs):** `migrate`, then `eph_grant_app_access`, then the setup command. Then try one `UPDATE` on `payment_event` as the app role and see it refused.
+- **Commit:** `PRDV-24238 - Add App Role Table Access Command`
+
 ---
 
 ## omi-backend (`feature/PRDV-24238`, tests with `make pytest ARGS="…"`)
