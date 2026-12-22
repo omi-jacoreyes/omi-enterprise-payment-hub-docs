@@ -52,20 +52,22 @@ The payment object and card object shapes are in TS Section 2. They are the same
 ## 3. Callback: EPH → omi-backend
 
 - **URL:** the business unit's callback URL (locally `http://host.docker.internal:8000/api/payments/eph-callback`, because EPH runs in a container).
-- **Headers:** `X-Payment-Timestamp` (unix seconds) and `X-Payment-Signature` = hex HMAC-SHA256 of `f"{timestamp}."` + raw body, with the business unit's callback secret. EPH takes the timestamp and signs when it sends, on every attempt (inline or sweeper); the outbox row never stores headers or a signature. The receiver rejects timestamps older than 300 s and compares with `hmac.compare_digest`.
+- **Headers:** `X-Payment-Timestamp` (unix seconds) and `X-Payment-Signature` = hex HMAC-SHA256 of `f"{timestamp}."` + raw body, with the business unit's callback secret. EPH takes the timestamp and signs when it sends, on every attempt (inline or sweeper); the outbox row never stores headers or a signature. The receiver rejects timestamps more than 300 s old or more than 300 s ahead, checks the signature on the raw body before parsing it, and compares with `hmac.compare_digest`. With no callback secret set, it rejects every callback.
 - **Body:** `{"event_id", "type", "occurred_at", "payment" | "card" | "refund": {object}}`.
 - **Types:** `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `card.saved`, `card.save_failed` (and `refund.*` only with Task 21).
 - **Delivery:** an outbox row is written in the same transaction as the status change. EPH tries it inline (2 s), and the sweeper retries due rows with backoff `1, 2, 4, 8, 15, 30, 60, 60, 60, 60` minutes, 10 attempts, then marks it `dead` and logs `EPH-ALERT callback dead event_id=<id>`. Webhook and return rows start 60 s out; API and requery rows are due at once.
 - **One event per (subject, type):** a duplicate is a no-op.
-- **omi-backend replies:** `2xx` = done (including "ignored"); `401` = bad signature or old timestamp; `500` = order creation failed, so the outbox retries.
+- **omi-backend replies:** `2xx` = done (including "ignored"); `400` = a signed body that isn't a JSON object, or a payment object without `reference` or a `pay_` ID (the outbox retries, then marks it `dead`); `401` = bad signature, a timestamp outside the window, or no secret set; `500` = order creation failed, so the outbox retries.
 
 **omi-backend branch order for payment events** (Task 15, same lookups as Xendit V3):
 1. Look up the **active** Payment with `smop_trans_id = reference` and gateway `smop.payments.maya`. Only for `payment.succeeded` / `payment.succeeded_late`, fall back to the newest inactive row. None → `200 ignored` plus an error log.
 2. `payment.succeeded_late` → `record_inactive_attempt` (Treasury refund record, no order), `MAYA-ALERT`.
 3. `payment.succeeded` on a row with `not is_active` and (no order or `NOT_CHARGED`) → `record_inactive_attempt`.
-4. Row already has an order → `handle_repeat`.
+4. Row already has an order → `handle_repeat`. A paid event whose `pay_` ID differs from the stored one is a second capture: the endpoint logs `MAYA-ALERT second capture` first.
 5. Not `payment.succeeded` → `NO_ORDER_CREATED` event with the type, `200`.
-6. Else → `create_order_once(created_from="maya_callback")`, copying `approval_code`, `charged_at = paid_at`, `cc_brand`, `cc_last_digits` and `gateway_payment_request_id` (EPH's `pay_` ID).
+6. Else → `create_order_once(created_from="maya_callback")`, copying `approval_code`, `charged_at = paid_at`, `cc_brand`, `cc_last_digits` and `gateway_payment_request_id` (EPH's `pay_` ID). `channel_code` comes from the payment object's `method`: `maya_wallet` → `PAYMAYA`, `card` → none (as Xendit cards). A value longer than its column is stored empty with a `MAYA-ALERT` log; the order is still created. No amount check in the POC.
+
+**Card events:** `card.saved` → `write_card_copy` (one display copy per user and EPH card ID; a newer card with the same masked number and brand replaces the older copy). An unknown user or a bad `customer_ref` → `200 ignored` plus an error log. `card.save_failed`, `refund.*` and unknown types → `200 ignored`, logged.
 
 ## 4. Payment status rules (EPH)
 
@@ -134,7 +136,13 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `handle_repeat(notification, payment, *, log_tag)`: same or no stored provider ID → "order already created"; a different one on a paid message → `INVALID_PAYMENT` "second capture" event.
 - Logs come from the `saleor.payment.paid_notifications` logger (before Task 14, `saleor.payment.views.xendit`).
 
-**Task 15 (Kazuya), used by Task 17 and the staging requery:** `verify_callback`, `handle_payment_event(request, event_type, payment_obj)`, `write_card_copy(card_obj)`, `MayaPaidNotification`.
+**Task 15 (Kazuya), used by Task 17 and the staging requery:** in `saleor/payment/gateways/maya/callbacks.py`:
+- `verify_callback(body, timestamp, signature, now=None) -> bool`.
+- `handle_payment_event(request, event_type, payment_obj) -> JsonResponse`: the branch order in Section 3.
+- `parse_payment_object(event_type, payment_obj) -> MayaPaidNotification` (raises `ValueError`); `MayaPaidNotification` is a frozen dataclass that fits `PaidNotification`, plus `approval_code`, `paid_at`, `card_brand`, `card_last4`.
+- `write_card_copy(card_obj) -> UserCreditCards | None` (`None` = ignored).
+- `MAYA_CARD_MARKER = "MAYA"` (the `merchant_code_type` of a Maya copy; Tasks 16 and 17 import it from here), `MAYA_ALERT_TAG`, `LOG_TAG = "MAYA-EPH-CALLBACK"`.
+- `EphCallbackView` in `saleor/payment/views/maya.py`, at `eph-callback`. Logs carry IDs only, never the body, the signature or a card number.
 
 **What omi-backend does with EPH's create reply** (Task 16 cards, Task 18 wallet):
 
