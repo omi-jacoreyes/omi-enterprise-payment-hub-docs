@@ -31,8 +31,8 @@ Ladder 3 (`hashlib`, `secrets`, `hmac.compare_digest`, DRF auth classes).
 
 - **Build:** `create_api_key` (returns `eph_<prefix>_<secret>` once, stores prefix + sha256), `authenticate_api_key`, `revoke_api_key`, `is_allowed_return_url`, `get_merchant_account`, `get_callback_secret` (`EPH_CALLBACK_SECRET_<ref>`), `BusinessUnitApiKeyAuthentication`, `IsBusinessUnit`, `business_unit_of(request)`, and the command `eph_create_business_unit` **(human runs it; it prints the key once)**.
 - **Watch:** the `--return-url` hosts must match omi-backend's `APP_BASE_URL` exactly (`127.0.0.1` is not `localhost`). The `--callback-url` uses `host.docker.internal:8000`, because EPH calls it from its container (`LOCAL-SETUP.md` Section 5).
-- **Tests:** raw key stored nowhere, bearer key authenticates, revoked key rejected, two active keys both work, inactive business unit rejected, wrong secret with a valid prefix rejected, allowlist ignores the query and matches the path, other host/scheme/port/fragment rejected, default merchant account used when no code is given.
-- **Commit:** `PRDV-24238 - Add Business Unit API Key Auth`
+- **Tests:** raw key stored nowhere, bearer key authenticates, revoked key rejected, two active keys both work, inactive business unit rejected, wrong secret with a valid prefix rejected, allowlist ignores the query and matches the path, other host/scheme/port/fragment rejected, default merchant account used when no code is given, malformed key rejected, a new endpoint needs a key by default, health and docs stay public, lookalike return URLs rejected, inactive or another unit's merchant account not found, missing or empty callback secret refused, the setup command saves everything or nothing.
+- **Commits:** `PRDV-24238 - Add Business Unit API Keys`, `Require API Keys On EPH Endpoints`, `Add Return URL And Merchant Account Checks`, `Add Business Unit Setup Command`
 
 ### Task 4: Provider interface and Maya Vault client (Jaco, Dec 28)
 

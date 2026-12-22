@@ -99,7 +99,9 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `get_provider(merchant_account)` imports `MayaProvider` inside the function: `maya/provider.py` imports `base.py`, so a top-level import is circular.
 - `credentials.maya_keys(merchant_account, "vault" | "pwm")` reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_{PUBLIC|SECRET}_KEY`.
 
-**Task 3 (`eph/business_units/services.py`):** `get_merchant_account(business_unit, code | None)`. Task 8 adds `get_merchant_account_by_code(provider, code)`, because the webhook URL has no business unit.
+**Task 3 (`eph/api/authentication.py`):** every DRF view needs a business-unit API key by default. `business_unit_of(request)` returns the `BusinessUnit`. A public DRF view (return routes in Tasks 7 and 11, the webhook in Task 8) opts out with `authentication_classes = []` and `permission_classes = [AllowAny]`.
+
+**Task 3 (`eph/business_units/services.py`):** `is_allowed_return_url(business_unit, url) -> bool`; `get_callback_secret(business_unit) -> str`, which raises `ImproperlyConfigured` when the secret is missing or empty; and, for active accounts only, `get_merchant_account(business_unit, code | None)`. Task 8 adds `get_merchant_account_by_code(provider, code)`, because the webhook URL has no business unit.
 
 **Task 5 (`eph/callbacks/services.py`): Task 5a (Jaco) builds `sign`, `enqueue`, `deliver`, `try_inline` and `cancel_pending`; Task 5b (Kazuya) builds `sweep`.**
 - `enqueue(business_unit, type, object_key, object_payload, *, payment=None, saved_card=None, refund=None, delay_seconds=0, now) -> UUID | None`, called inside the caller's `transaction.atomic()`; a duplicate returns `None`. `object_key` is `"payment"`, `"card"` or `"refund"`, the body key in Section 3.
