@@ -163,9 +163,9 @@ Ladder 4 (Postgres grants). Needed for the first staging deploy, like Task 22.
 
 ---
 
-### Task 24: Support commands: recheck payments and resend callbacks (after the demo, once Tasks 5b and 9 are in)
+### Task 24: Support commands: recheck payments and resend callbacks (Kazuya, after Tasks 5b and 9, reviewed by Jaco)
 
-Ladder 2 (reuses Task 9's lookup, Task 7's `apply_provider_status` and Task 5b's `sweep`). Owner and date are set at the Jan 15 checkpoint. It doesn't block "staging ready" on Jan 29, but it must be done before UAT.
+Ladder 2 (reuses Task 9's lookup, Task 7's `apply_provider_status` and Task 5b's `sweep`). The date is set at the Jan 15 checkpoint, next to Task 17. It doesn't block "staging ready" on Jan 29, but it must be done before UAT.
 
 - **Why:** EPH runs on Lambda, so nobody can log in and fix a payment by hand, and each new script on production needs its own request to ITSS. These two commands cover the likely payment problems without new code.
 - **Build 1, `eph_recheck_payments --payment pay_… [--payment …]`** (`eph/payments/management/commands/`): asks Maya for each payment and applies the answer through `apply_provider_status` with source `requery`. Move Task 9's per-payment lookup into one function that both use. It also works on `failed`, `expired` and `cancelled` payments, which the every-minute requery skips. It never moves a `succeeded` payment back: it prints the difference for a person to look at.
