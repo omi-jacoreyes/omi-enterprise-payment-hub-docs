@@ -105,7 +105,8 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 
 **Task 5 (`eph/callbacks/services.py`): Task 5a (Jaco) builds `sign`, `enqueue`, `deliver`, `try_inline` and `cancel_pending`; Task 5b (Kazuya) builds `sweep`.**
 - `enqueue(business_unit, type, object_key, object_payload, *, payment=None, saved_card=None, refund=None, delay_seconds=0, now) -> UUID | None`, called inside the caller's `transaction.atomic()`; a duplicate returns `None`. `object_key` is `"payment"`, `"card"` or `"refund"`, the body key in Section 3.
-- `deliver(event_id, timeout) -> bool` never raises and sends only if the row is still `pending`.
+- `deliver(event_id, timeout) -> bool` never raises and sends only if the row is still `pending`. It does not follow redirects: only a 2xx marks the row `sent`. `last_error` is `HTTP <status>` or `<ExceptionName>: <message>`.
+- Call `try_inline` only **after** the caller's `atomic()` has committed (Task 7: `apply_provider_status` returns the `event_id`; the view or job then calls `try_inline`). Inside the block, it would send a change that isn't committed yet and hold the row lock during the HTTP call.
 - `try_inline(event_id) -> bool` = `deliver(event_id, timeout=2.0)`: a failure stores only `last_error` (`attempts` and `next_attempt_at` change only in `sweep`). `sweep(now, batch_size=50) -> int`. `cancel_pending(*, saved_card) -> int` marks that card's `pending` rows `dead` (there is no `cancelled` status).
 - `sign(secret, timestamp, body) -> str` in `signing.py`.
 
