@@ -13,9 +13,9 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 | AC | Topic | Status | Where it is shown or documented |
 |---|---|---|---|
 | AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, EPH's API keys and signed callbacks, and EPH's Maya client, proven by tests that use recorded sandbox replies. EPH itself has not called the sandbox yet. Callback verification on the SMOP backend side still to come |
-| AC2 | Creating payments (card, Maya Wallet, QR Ph) | In progress | AC2 Results: EPH's one-time card call to Maya, proven by tests against Maya's documented replies. Not yet run in the sandbox |
-| AC3 | Endpoint spec for the app team | Not started | |
-| AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, proven by tests. Status changes, the retries and the end-to-end flow still to come |
+| AC2 | Creating payments (card, Maya Wallet, QR Ph) | In progress | AC2 Results: EPH's create-payment endpoint for one-time card payments and its call to Maya, proven by tests against Maya's documented replies. Not yet run in the sandbox |
+| AC3 | Endpoint spec for the app team | In progress | AC3 Results: `openapi.yaml` describes EPH's payment endpoints, their payloads, error responses and the Bearer key. The app integration spec is still to come |
+| AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, and the "maybe charged" lookup when a Maya create times out, proven by tests. Status changes, the retries and the end-to-end flow still to come |
 | AC5 | Errors, limits and sandbox gaps | In progress | AC5 Results: how EPH reads Maya's errors. A wrong 3DS password, a reused card token and an unknown reference are checked in the sandbox; the other checks are still to come |
 | AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: the data model is built with one added rule, and one change was added to the SMOP backend's change list during the build |
 | AC7 | Integration requirements per method | In progress | AC7 Results: endpoints, data and key for a one-time card payment, checked in the sandbox |
@@ -104,12 +104,22 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - Maya's reply gives the page the shopper must open for 3DS, and the payment stays pending until Maya reports a final status.
   - EPH keeps only an agreed list of fields from Maya's reply. Buyer details, card tokens and metadata are dropped before anything is stored.
 - Evidence: `test_maya_provider.py` and `test_maya_mapping.py` in EPH's `tests/providers` (82 passed).
+- Shown: EPH's payment endpoints (`POST /v1/payments`, `GET /v1/payments/{id}`, `GET /v1/payments?reference=`) for one-time card payments, proven by tests with Maya mocked:
+  - The reply gives the SMOP backend what the app needs: EPH's `pay_` payment ID, the status, and `redirect_url`, the Maya page to open for 3DS.
+  - The reference is the idempotency key. The same body sent again returns the same payment and the same `redirect_url` (`200`), with no second call to Maya, even while the first request is still waiting on Maya. A different body with the same reference gets `409 idempotency_conflict`.
+  - EPH saves the payment before it calls Maya, and holds no database transaction during the call.
+  - Requests are checked before anything is saved: the reference format (no `C-` prefix, at most 36 characters), the amount (a string with at most 2 decimals, from 0.01 to 999,999,999.99), `PHP` only, the card fields for each method, `metadata` up to 8 KB, and the return URL allowlist.
+  - Amounts come back with exactly 2 decimals (`"1500.5"` in, `"1500.50"` out).
+  - Each business unit sees only its own payments; another unit's payment is `404`.
+  - A rejection from Maya (4xx) returns the payment as `failed`, recorded in the payment's audit trail.
+- Evidence: EPH tests in `tests/payments`, `tests/api/test_payments_api.py` and `tests/api/test_ids.py` (106 passed).
 - Findings:
   - Maya's documentation shows amounts as text in its examples and as numbers in its field list. EPH reads both exactly and never rounds.
+  - A Maya rejection is returned as a `201` with the payment `failed`, not as an error, because the payment exists and its status is final.
 - Open items:
   - Record the real sandbox replies and run the tests against them.
   - Confirm that Maya accepts a card payment with no buyer details.
-  - The EPH endpoint that creates a payment, the Maya Wallet call and the sandbox run.
+  - The Maya Wallet call and the sandbox run.
 
 ### AC3: Endpoint spec for the app team
 
@@ -118,11 +128,13 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - The app integration spec: which SMOP backend calls the SMOne app makes for each flow, the webview journey (open Maya's page, return to the check-order page), card tokenization with Maya's public key, and which statuses the app shows.
 
 **Results**
-- Status: Not started
-- Shown:
-- Evidence:
+- Status: In progress
+- Shown: EPH's `openapi.yaml`, on the Swagger page at `/v1/docs/`, describes the payment endpoints: request and reply shapes, the `{"code", "message"}` error reply for each error status, and the Bearer API key that every endpoint needs.
+- Evidence: `tests/api/test_docs.py` in EPH (4 passed), including a check that the committed `openapi.yaml` matches the code.
 - Findings:
 - Open items:
+  - Card and wallet endpoints from later tasks.
+  - The app integration spec.
 
 ### AC4: Payment status handling
 
@@ -144,10 +156,18 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - A callback that is already sent, or cancelled because its card was removed, is never sent again.
   - Removing a saved card cancels only that card's waiting callbacks.
 - Evidence: EPH tests in `tests/callbacks` (12 passed).
+- Shown: what EPH does when a Maya create times out or Maya answers with a server error ("maybe charged"), proven by tests with Maya mocked:
+  - EPH looks the payment up at Maya by reference before doing anything else. It never marks the payment failed for a timeout.
+  - Maya finds nothing: EPH creates the one-time payment once more, because an unpaid 3DS page charges nothing. For a saved card it never creates again, because that charge needs no 3DS; the payment stays pending for the requery.
+  - Maya finds exactly one payment with our amount and currency: EPH takes its Maya ID. Applying its status is part of the status changes still to come.
+  - Maya finds payments with another amount or currency (the public sandbox keys are shared), or more than one match: EPH takes none of them, raises an `EPH-ALERT`, and leaves the payment pending.
+  - The lookup fails too: the payment stays pending with no Maya page, and the SMOP backend shows the shopper the check-order loader.
+- Evidence: `tests/payments/test_create_payment.py` in EPH (31 passed).
 - Findings:
   - Callbacks are delivered at least once: the same callback can arrive more than once, so the SMOP backend treats a repeat as a no-op. It already does, because an order is created only once per payment.
   - The first delivery attempt runs only after the status change is committed. Sending inside the transaction would tell the SMOP backend about a change that isn't saved yet, while holding the payment's lock during the HTTP call.
 - Open items:
+  - Whether Maya's lookup by reference returns the 3DS page (`verificationUrl`) for an unpaid payment. If it doesn't, a payment taken over after a timeout has no Maya page to open, and the shopper waits on the loader until the requery.
   - Status changes from Maya's answer, the shopper's return and the requery.
   - Retries with backoff for callbacks that failed their first attempt.
   - The end-to-end flow: Maya, then EPH, then the SMOP backend creating the order once.

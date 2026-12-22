@@ -49,8 +49,8 @@ Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https:/
 | Endpoint | Task | Notes |
 |---|---|---|
 | `GET /healthz` | 1 | `{"status": "ok"}` |
-| `POST /v1/payments` | 6, 10, 12 | `201` new, `200` repeat. Body: `reference`, `amount`, `currency`, `method` (`card` or `maya_wallet`), `return_url`, `metadata`, optional `merchant_account_code`, card fields (`card_token` or `saved_card_id`, `save_card`, `customer_ref`). Reply: the payment object plus `redirect_url`. |
-| `GET /v1/payments/{id}`, `GET /v1/payments?reference=` | 6 | Scoped to the business unit; another unit's payment → 404 |
+| `POST /v1/payments` | 6, 10, 12 | `201` new, `200` repeat. Body: `reference`, `amount` (a JSON string, never a number), `currency`, `method` (`card` or `maya_wallet`), `return_url`, `metadata` (an object, optional), optional `merchant_account_code`, card fields (`card_token` or `saved_card_id`, `save_card`, `customer_ref`). Reply: the payment object plus `redirect_url`. A Maya rejection is still `201`, with `status: failed` and `redirect_url: null`. A Maya timeout that EPH couldn't resolve is `201` with `status: pending` and `redirect_url: null`: send the shopper to the loader. |
+| `GET /v1/payments/{id}`, `GET /v1/payments?reference=` | 6 | Scoped to the business unit; another unit's payment, an unknown ID or a malformed ID → 404. `reference` missing → 400 |
 | `GET /return/{payment_id}` | 7 | No auth. Asks Maya, applies, then `302` to the `return_url` with `status=` appended |
 | `POST /webhooks/maya/{merchant_account_code}` | 8 | Signature then IP check. Always `200` after verification. Never calls Maya |
 | `POST /v1/customers/{customer_ref}/cards` | 11 | `201` with the card object plus `redirect_url` (Maya's verification page) |
