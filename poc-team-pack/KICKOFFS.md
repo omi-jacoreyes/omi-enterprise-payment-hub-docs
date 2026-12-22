@@ -38,7 +38,7 @@ Ladder 3 (`hashlib`, `secrets`, `hmac.compare_digest`, DRF auth classes).
 
 Ladder 5 (`requests`) + 6.
 
-- **Needs:** fixtures recorded by Jaco (`TESTING.md` Section 3).
+- **Needs:** fixtures recorded by Jaco (`TESTING.md` Section 3). `requests` and `responses` are already pinned (added with Task 5a).
 - **Build:** `eph/providers/base.py` (dataclasses, errors, protocol, `get_provider`, which imports `MayaProvider` inside the function), `maya/credentials.py`, `maya/client.py` (`MayaHttp`: Basic auth `base64("<key>:")`, global timeout, `response.json(parse_float=Decimal)`; timeout, connection error and 5xx → `ProviderTimeout`; 4xx → `ProviderError`), `maya/mapping.py` (`to_snapshot`, `to_card`, `allowlist`), `maya/provider.py` with `create` dispatching to `_create_card` (this task), `_create_saved_card` and `_create_wallet` (stubs raising `NotImplementedError`), `get_status`, `find_by_reference`.
 - **Tests:** create sends RRN, amount (`1500.5` as a JSON number) and the same return URL for success/failure/cancel; Basic auth with the Vault secret key; `get_status` maps approval code, receipt number, transaction ID, last4, brand and `paid_at` in UTC; every row of the status mapping; card state mapping; `find_by_reference` returns a list; timeout and 5xx raise `ProviderTimeout`; 4xx and a reused token raise `ProviderError` with Maya's code; the allowlist drops buyer and metadata; `float` conversion exact for 2 places; `test_snapshot_amount_parses_json_number_exactly` (`99999.99`, `1500.1` → `1500.10`).
 - **Commit:** `PRDV-24238 - Add Provider Interface And Maya Vault Client`
@@ -46,11 +46,11 @@ Ladder 5 (`requests`) + 6.
 
 ### Task 5a: Signed callback outbox with inline delivery (Jaco, Jan 4)
 
-Ladder 3 (`hmac`) + 6. Needs only Tasks 2 and 3. Built on `feature/PRDV-24238` right before Task 7, which consumes it. The sweeper is Task 5b (Kazuya, part 2).
+Ladder 3 (`hmac`) + 5 (`requests`, pinned in this task because Task 4 hadn't landed) + 6. Needs only Tasks 2 and 3. Built on `feature/PRDV-24238` right before Task 7, which consumes it. The sweeper is Task 5b (Kazuya, part 2).
 
 - **Build:** `eph/callbacks/signing.py` (`sign`) and `services.py` (`enqueue`, `deliver`, `try_inline`, `cancel_pending`; see `CONTRACTS.md` Sections 3 and 5). `deliver` signs with the send-time timestamp on every attempt and sends only if the row is still `pending`.
-- **Tests:** signature = HMAC-SHA256 of `timestamp.` + body; same subject and type queued twice keeps one; inline 2xx marks `sent` with valid headers (the `responses` callback recomputes the signature with the runtime secret); inline failure leaves `pending` with `last_error`; `deliver` skips a row that is no longer `pending` (no HTTP call); `cancel_pending` marks only that card's pending rows.
-- **Commit:** `PRDV-24238 - Add Signed Callback Outbox With Inline Delivery`
+- **Tests:** signature = HMAC-SHA256 of `timestamp.` + body; same subject and type queued twice keeps one; inline 2xx marks `sent` with valid headers (the `responses` callback recomputes the signature with the runtime secret); inline failure leaves `pending` with `last_error`; `deliver` skips a row that is no longer `pending` (no HTTP call); `cancel_pending` marks only that card's pending rows. Added during the build: a connection error and a missing callback secret each return `False` and store `last_error`; a redirect is not followed and counts as a failure.
+- **Commits:** `PRDV-24238 - Add Requests And Responses`, `Add Callback Signing`, `Add Signed Callback Outbox With Inline Delivery`
 
 ### Task 5b: Callback outbox sweeper (Kazuya, Jan 13 to 14, with Task 9, reviewed by Jaco)
 

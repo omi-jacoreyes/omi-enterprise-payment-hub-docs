@@ -12,10 +12,10 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 
 | AC | Topic | Status | Where it is shown or documented |
 |---|---|---|---|
-| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, and EPH's API keys, proven by tests. EPH ↔ Maya and callback verification still to come |
+| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, and EPH's API keys and signed callbacks, proven by tests. EPH ↔ Maya and callback verification on the SMOP backend side still to come |
 | AC2 | Creating payments (card, Maya Wallet, QR Ph) | Not started | |
 | AC3 | Endpoint spec for the app team | Not started | |
-| AC4 | Payment status handling | Not started | |
+| AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, proven by tests. Status changes, the retries and the end-to-end flow still to come |
 | AC5 | Errors, limits and sandbox gaps | Not started | |
 | AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: the data model is built with one added rule, and one change was added to the SMOP backend's change list during the build |
 | AC7 | Integration requirements per method | Not started | |
@@ -71,7 +71,8 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - EPH stores only a hash of each key. Two keys can be active at once, so a key can be rotated without downtime.
   - A return URL must match the business unit's list exactly (scheme, host, port and path). URLs written to look like an allowed one are rejected.
   - EPH refuses to sign a callback when its secret is missing or empty.
-- EPH evidence: EPH tests in `tests/business_units` and `tests/api/test_authentication.py` (53 passed).
+  - EPH signs every callback with the business unit's secret: an HMAC-SHA256 of the send-time timestamp and the exact body, in the `X-Payment-Timestamp` and `X-Payment-Signature` headers. A test recomputes the signature the way the SMOP backend will and checks the timestamp is current.
+- EPH evidence: EPH tests in `tests/business_units`, `tests/api/test_authentication.py` and `tests/callbacks` (63 passed).
 - Findings:
   - The Maya gateway is hidden from the shop's list of payment gateways. Shoppers reach it only through the switch in `checkoutPaymentCreate`, so the app keeps sending today's values. The checkout's gateway list already left it out.
   - `checkoutComplete` refuses Maya payments, as it already does for iPay88. A Maya order is created only from EPH's callback, never on the app's word.
@@ -123,11 +124,20 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - For staging: real Maya notifications and a shopper who closes the browser.
 
 **Results**
-- Status: Not started
-- Shown:
-- Evidence:
+- Status: In progress
+- Shown: EPH's callback outbox and its first delivery attempt, proven by tests with a mocked SMOP backend:
+  - A callback is queued in the same database transaction as the status change. Queuing the same event for the same payment or card twice keeps one row, so the SMOP backend never gets the same event as two different events.
+  - EPH tries each callback once, straight away, with a 2-second timeout. A 2xx reply marks it sent. Any other reply, a timeout, a connection error or a missing secret leaves it waiting with the reason recorded, for the retries to pick up. The first attempt never raises an error to the caller.
+  - A redirect reply counts as a failure and is not followed, so a callback is never re-sent somewhere else.
+  - A callback that is already sent, or cancelled because its card was removed, is never sent again.
+  - Removing a saved card cancels only that card's waiting callbacks.
+- Evidence: EPH tests in `tests/callbacks` (10 passed).
 - Findings:
+  - The first delivery attempt runs only after the status change is committed. Sending inside the transaction would tell the SMOP backend about a change that isn't saved yet, while holding the payment's lock during the HTTP call.
 - Open items:
+  - Status changes from Maya's answer, the shopper's return and the requery.
+  - Retries with backoff for callbacks that failed their first attempt.
+  - The end-to-end flow: Maya, then EPH, then the SMOP backend creating the order once.
 
 ### AC5: Errors, limits and sandbox gaps
 
