@@ -12,12 +12,12 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 
 | AC | Topic | Status | Where it is shown or documented |
 |---|---|---|---|
-| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, proven by tests. EPH ↔ Maya and callback verification still to come |
+| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, and EPH's API keys, proven by tests. EPH ↔ Maya and callback verification still to come |
 | AC2 | Creating payments (card, Maya Wallet, QR Ph) | Not started | |
 | AC3 | Endpoint spec for the app team | Not started | |
 | AC4 | Payment status handling | Not started | |
 | AC5 | Errors, limits and sandbox gaps | Not started | |
-| AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: one change added to the SMOP backend's change list during the build |
+| AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: the data model is built with one added rule, and one change was added to the SMOP backend's change list during the build |
 | AC7 | Integration requirements per method | Not started | |
 | AC8 | Refund and void | Not started | |
 | AC9 | Saved cards and wallet linking | Not started | |
@@ -66,6 +66,12 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - `test_maya_checkout_complete.py` (1): `checkoutComplete` refuses a Maya payment.
   - `test_maya_checkout.py` (1): the return URL is the signed check-order URL.
   - The existing payment and Xendit regression tests give the same result before and after the change.
+- EPH side, shown by tests:
+  - Every EPH endpoint needs a business-unit API key by default; only the health check and the API docs are public. A missing, wrong or revoked key gets `401 unauthorized`.
+  - EPH stores only a hash of each key. Two keys can be active at once, so a key can be rotated without downtime.
+  - A return URL must match the business unit's list exactly (scheme, host, port and path). URLs written to look like an allowed one are rejected.
+  - EPH refuses to sign a callback when its secret is missing or empty.
+- EPH evidence: EPH tests in `tests/business_units` and `tests/api/test_authentication.py` (53 passed).
 - Findings:
   - The Maya gateway is hidden from the shop's list of payment gateways. Shoppers reach it only through the switch in `checkoutPaymentCreate`, so the app keeps sending today's values. The checkout's gateway list already left it out.
   - `checkoutComplete` refuses Maya payments, as it already does for iPay88. A Maya order is created only from EPH's callback, never on the app's word.
@@ -145,9 +151,9 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 
 **Results**
 - Status: In progress
-- Shown:
-- Evidence:
-- Findings: the build added one change to the SMOP backend's change list (Technical Specification, Section 4): `checkoutComplete` refuses a Maya payment, so a Maya order is created only from EPH's callback. The Maya plugin is also hidden from the shop's and the checkout's gateway lists.
+- Shown: the EPH data model from the Technical Specification, Section 3, runs in its own database, and the database itself rejects duplicate references, wrong amounts and records that mix merchant accounts.
+- Evidence: `make test ARGS=tests/test_constraints.py` (27 passed); the migrations run forward, back and forward again on an empty database.
+- Findings: the data model gained one rule during the build: a saved card's customer must belong to the same merchant account as the card. The build also added one change to the SMOP backend's change list (Technical Specification, Section 4): `checkoutComplete` refuses a Maya payment, so a Maya order is created only from EPH's callback. The Maya plugin is also hidden from the shop's and the checkout's gateway lists.
 - Open items:
 
 ### AC7: Integration requirements per method

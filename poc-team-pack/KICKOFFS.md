@@ -21,9 +21,9 @@ Ladder 6 (new repo), 3 for everything inside.
 
 Ladder 4 (the DB carries the money and tenancy rules), 3 (`TextChoices`, `CheckConstraint`).
 
-- **Build:** models from TS Section 3 with its field names: `BusinessUnit`, `ApiKey`, `MerchantAccount`, `Payment` (plus `redirect_url`, nullable), `Refund`, `PaymentEvent`, `CallbackOutbox`, `Customer`, `SavedCard`. Migration order: business_units → cards → payments → callbacks. UUID PKs on Payment, Refund, SavedCard and the outbox `event_id`. Composite tenancy FKs as `RunSQL` with `reverse_sql`. `payment → saved_card` is `PROTECT`. Set `Meta.db_table` to the TS Section 3 name on all 9 models. Add the four modules to `INSTALLED_APPS` in `eph/settings.py`; no `apps.py` is needed. Run `make manage ARGS="makemigrations business_units cards payments callbacks"`: without the names, Django finds no changes in a new module.
-- **Tests** (each `IntegrityError` inside `pytest.raises(...)` and `transaction.atomic()`): reference unique per business unit (and allowed in another), amount positive, refunded ≤ amount, currency PHP, unknown status rejected, merchant account belongs to the business unit, saved card shares the merchant account, one outbox event per (payment, type), one open void per payment, customer unique per merchant account, provider card token unique while not removed, customer's merchant account belongs to the business unit, exactly one subject per outbox row, one outbox event per (saved card, type) and per (refund, type), merchant account unique per (provider, code), one default merchant account per business unit, business unit code unique, API key prefix unique.
-- **Commit:** `PRDV-24238 - Add EPH Data Model And Constraints`
+- **Build:** models from TS Section 3 with its field names: `BusinessUnit`, `ApiKey`, `MerchantAccount`, `Payment` (plus `redirect_url`, nullable), `Refund`, `PaymentEvent`, `CallbackOutbox`, `Customer`, `SavedCard`. Migration order: business_units → cards → payments → callbacks. UUID PKs on Payment, Refund, SavedCard and the outbox `event_id`. Composite tenancy FKs as `RunSQL` with `reverse_sql`. Every foreign key is `PROTECT`. Set `Meta.db_table` to the TS Section 3 name on all 9 models. Add the four modules to `INSTALLED_APPS` in `eph/settings.py`; no `apps.py` is needed. Run `make manage ARGS="makemigrations business_units cards payments callbacks"`: without the names, Django finds no changes in a new module.
+- **Tests** (each `IntegrityError` inside `pytest.raises(...)` and `transaction.atomic()`): reference unique per business unit (and allowed in another), amount positive, refunded ≤ amount, currency PHP, unknown status rejected, merchant account belongs to the business unit, saved card shares the merchant account, one outbox event per (payment, type), one open void per payment, customer unique per merchant account, provider card token unique while not removed, customer's merchant account belongs to the business unit, exactly one subject per outbox row, one outbox event per (saved card, type) and per (refund, type), merchant account unique per (provider, code), one default merchant account per business unit, business unit code unique, API key prefix unique, saved card's customer shares its merchant account, refund amount positive, refund idempotency key unique per payment, Maya payment ID unique per merchant account.
+- **Commits:** `PRDV-24238 - Add Business Unit Models`, `Add Customer And Saved Card Models`, `Add Payment And Refund Models`, `Add Callback Outbox Model`
 
 ### Task 3: Business units, API keys, return URL allowlist (Jaco, Dec 23)
 
@@ -31,8 +31,8 @@ Ladder 3 (`hashlib`, `secrets`, `hmac.compare_digest`, DRF auth classes).
 
 - **Build:** `create_api_key` (returns `eph_<prefix>_<secret>` once, stores prefix + sha256), `authenticate_api_key`, `revoke_api_key`, `is_allowed_return_url`, `get_merchant_account`, `get_callback_secret` (`EPH_CALLBACK_SECRET_<ref>`), `BusinessUnitApiKeyAuthentication`, `IsBusinessUnit`, `business_unit_of(request)`, and the command `eph_create_business_unit` **(human runs it; it prints the key once)**.
 - **Watch:** the `--return-url` hosts must match omi-backend's `APP_BASE_URL` exactly (`127.0.0.1` is not `localhost`). The `--callback-url` uses `host.docker.internal:8000`, because EPH calls it from its container (`LOCAL-SETUP.md` Section 5).
-- **Tests:** raw key stored nowhere, bearer key authenticates, revoked key rejected, two active keys both work, inactive business unit rejected, wrong secret with a valid prefix rejected, allowlist ignores the query and matches the path, other host/scheme/port/fragment rejected, default merchant account used when no code is given.
-- **Commit:** `PRDV-24238 - Add Business Unit API Key Auth`
+- **Tests:** raw key stored nowhere, bearer key authenticates, revoked key rejected, two active keys both work, inactive business unit rejected, wrong secret with a valid prefix rejected, allowlist ignores the query and matches the path, other host/scheme/port/fragment rejected, default merchant account used when no code is given, malformed key rejected, a new endpoint needs a key by default, health and docs stay public, lookalike return URLs rejected, inactive or another unit's merchant account not found, missing or empty callback secret refused, the setup command saves everything or nothing.
+- **Commits:** `PRDV-24238 - Add Business Unit API Keys`, `Require API Keys On EPH Endpoints`, `Add Return URL And Merchant Account Checks`, `Add Business Unit Setup Command`
 
 ### Task 4: Provider interface and Maya Vault client (Jaco, Dec 28)
 
@@ -90,8 +90,8 @@ Ladder 6. The single locked write path for webhook, return, requery and create. 
 Ladder 5 (`cryptography` for RSA) + 6. Never registered with Maya in the POC. Branch `feature/PRDV-24238-safety-nets` (`CONTRACTS.md` Section 1).
 
 - **Build:** `eph/api/source_ip.py` (`get_source_ip`: API Gateway's `sourceIp` under Mangum, else `REMOTE_ADDR`; never `X-Forwarded-For`), `providers/maya/webhooks.py` and `verify_webhook` (signature first, with the PEM in `EPH_MAYA_{ref}_WEBHOOK_PUBLIC_KEY`; header names and signed-message format copied from Maya's "Webhook Security" page and recorded in the ticket; then the IP against `EPH_MAYA_WEBHOOK_IPS`; returns the snapshot, or `None` when verification fails), `get_merchant_account_by_code`, `apply_webhook` in `eph/payments/services.py` (`CONTRACTS.md` Section 5), and `POST /webhooks/maya/{merchant_account_code}`.
-- **Behaviour:** unknown account → 404. Failed verification → 401, `EPH-ALERT webhook rejected`, nothing stored. Otherwise the view calls `apply_webhook`, then `try_inline` if an event was queued. It never imports `providers/maya/` or writes a table itself. A card-verification (`C-`) or unmatched reference → audit only. Always 200 after verification. Never calls Maya.
-- **Tests** (`tests/api/test_maya_webhook.py`; signing helper `tests/maya_signing.py`): valid signature and IP → paid, 200; bad signature → 401, nothing stored; IP not allowlisted → 401; forged `X-Forwarded-For` ignored under Mangum; duplicate keeps one outbox row; failed after success ignored; late success after expiry → `succeeded_late`; card-verification webhook audit only; unmatched reference audited, 200; a verified body that isn't a payment audited, 200; the webhook never calls Maya.
+- **Behaviour:** unknown account → 404. A deactivated merchant account still gets its webhooks processed, with the same signature and IP checks; only new payments on it are refused (Task 3). Failed verification → 401, `EPH-ALERT webhook rejected`, nothing stored. Otherwise the view calls `apply_webhook`, then `try_inline` if an event was queued. It never imports `providers/maya/` or writes a table itself. A card-verification (`C-`) or unmatched reference → audit only. Always 200 after verification. Never calls Maya.
+- **Tests** (`tests/api/test_maya_webhook.py`; signing helper `tests/maya_signing.py`): valid signature and IP → paid, 200; bad signature → 401, nothing stored; IP not allowlisted → 401; forged `X-Forwarded-For` ignored under Mangum; duplicate keeps one outbox row; failed after success ignored; late success after expiry → `succeeded_late`; card-verification webhook audit only; unmatched reference audited, 200; a verified body that isn't a payment audited, 200; `test_webhook_for_inactive_merchant_account_still_marks_paid`; the webhook never calls Maya.
 - **Commit:** `PRDV-24238 - Add Maya Webhook Endpoint`
 
 ### Task 9: Scheduled runner and payment requery (Kazuya, Jan 13 to 14, reviewed by Jaco)
@@ -132,7 +132,49 @@ Ladder 2 (reuses `MayaHttp`, the mapping, `create_payment` and the return route)
 - **Live check (Kazuya runs, own `.env`):** create a wallet payment with an `EPHPOC-` reference, pay with Maya's success account, open the return route, `GET /v1/payments/{id}`. Repeat with the insufficient-balance account. Record in the ticket whether wallet payments return `receiptNumber` / `approvalCode`.
 - **Commit:** `PRDV-24238 - Add Maya Wallet One-Time Payment`
 
+### Task 22: Load secrets from AWS Secrets Manager (Jaco, by Jan 15)
+
+Ladder 5 (`boto3`, new pin in `requirements.txt`). Needed before the first staging deploy on Jan 18, so it does not move if cards are behind at the Jan 15 checkpoint. Needs no AWS access and no Maya keys to build: tests use a fake client.
+
+- **Why:** Solution Design Section 6 says EPH reads its secrets from Secrets Manager at runtime. Today the code reads only environment variables. The names and the code that reads them (`get_callback_secret`, `maya_keys`, `EPH_SECRET_KEY`) stay as they are; this task fills those variables at start-up.
+- **Build:** `eph/secrets_loader.py` with `load_secrets()`, called at the top of `eph/settings.py` before anything is read, so the API, the scheduled job and `manage.py` all get it. Three plain settings, set by the deploy file:
+  - `EPH_SECRET_IDS`: comma-separated entry names. Each entry is a JSON object of variable name to value, copied into `os.environ`.
+  - `EPH_DATABASE_SECRET_ID`: the entry with the database role's `username` and `password`.
+  - `EPH_DATABASE_ENDPOINT`: `host:port/name` of the RDS Proxy and database. With the entry above it builds `DATABASE_URL` (user and password URL-quoted, `sslmode=require`).
+- **Behaviour:** with `EPH_SECRET_IDS` and `EPH_DATABASE_SECRET_ID` unset (local, tests) it does nothing, never imports `boto3`, and `.env` works as today. A missing, unreadable or malformed entry stops the start-up with an error that names the entry and never a value. Values are read once per container, so a changed secret needs a new deploy or restart. The migration runner uses the same code with the migration role's entry.
+- **Tests** (`tests/test_secrets_loader.py`, values from `secrets.token_hex`): nothing set → no AWS call and the environment is unchanged; every entry is loaded; a database password with `@`, `/` and `%` survives `dj_database_url.parse`; a missing entry and invalid JSON raise with the entry name; no secret value appears in the error or the logs; `eph.settings` loads the secrets before reading them (fresh process with a fake client).
+- **Docs:** add the three names to `LOCAL-SETUP.md` Section 4 as "not set locally".
+- **Later:** when SM has its own Maya account, the values in the Maya entries change. The names and the code don't.
+- **Commit:** `PRDV-24238 - Load Secrets From AWS Secrets Manager`
+
+### Task 23: Table access for the app's database role (Jaco, by Jan 15)
+
+Ladder 4 (Postgres grants). Needed for the first staging deploy, like Task 22.
+
+- **Why:** Technical Specification Section 3 says the app's role can't update or delete `payment_event`. DevOps creates the two roles, but the tables exist only after the first migration, so the grants are ours.
+- **Build:** the command `eph_grant_app_access --role <app role>` (`eph/business_units/management/commands/`), run with the **migration role** after every `migrate`. In one transaction it revokes the app role's access to EPH's tables, then grants it again:
+  - `payment_event`: `SELECT` and `INSERT` only.
+  - Every other EPH table (from Django's models, so a new table is covered): `SELECT`, `INSERT`, `UPDATE`. No `DELETE`, because the design marks rows removed and never deletes them.
+  - The role name is quoted with `psycopg.sql.Identifier`. A role that doesn't exist fails with a clear message.
+- **Watch:** a role that owns the tables ignores these grants, so the app must never connect as the migration role. Grants only cover tables that exist, so a new table is unreadable to the app until the command runs again: it belongs in the same step as `migrate`.
+- **Tests** (`tests/business_units/test_grant_app_access.py`; create a role inside the test transaction and use `SET LOCAL ROLE`, no `transaction=True`): the app role adds and reads a `payment_event` row; `UPDATE`, `DELETE` and `TRUNCATE` on it are refused; it adds and updates a payment and locks it with `SELECT … FOR UPDATE`; `DELETE` on a payment is refused; an earlier `GRANT ALL` is removed; running twice gives the same result; unknown role → clear error.
+- **On staging (human runs):** `migrate`, then `eph_grant_app_access`, then the setup command. Then try one `UPDATE` on `payment_event` as the app role and see it refused.
+- **Commit:** `PRDV-24238 - Add App Role Table Access Command`
+
 ---
+
+### Task 24: Support commands: recheck payments and resend callbacks (Kazuya, after Tasks 5b and 9, reviewed by Jaco)
+
+Ladder 2 (reuses Task 9's lookup, Task 7's `apply_provider_status` and Task 5b's `sweep`). The date is set at the Jan 15 checkpoint, next to Task 17. It doesn't block "staging ready" on Jan 29, but it must be done before UAT.
+
+- **Why:** EPH runs on Lambda, so nobody can log in and fix a payment by hand, and each new script on production needs its own request to ITSS. These two commands cover the likely payment problems without new code.
+- **Build 1, `eph_recheck_payments --payment pay_… [--payment …]`** (`eph/payments/management/commands/`): asks Maya for each payment and applies the answer through `apply_provider_status` with source `requery`. Move Task 9's per-payment lookup into one function that both use. It also works on `failed`, `expired` and `cancelled` payments, which the every-minute requery skips. It never moves a `succeeded` payment back: it prints the difference for a person to look at.
+- **Build 2, `eph_resend_callbacks --payment pay_… | --card card_…`** (`eph/callbacks/management/commands/`): sets that payment's or card's `dead` outbox rows to `pending`, due now, `attempts = 0`; the sweeper sends them within a minute. The `event_id` stays the same. A row already `sent` is resent only with `--include-sent`. A `card.saved` row for a removed card is skipped.
+- **Both commands:** a dry run by default, which changes nothing in EPH and prints one line per ID; `--commit` applies it and then needs `--by` and `--reason`. Each commit run logs `EPH-AUDIT` with the command, the IDs, who and why. At most 100 IDs per run, to stay well under Lambda's 15 minutes. One bad ID or Maya timeout is reported and doesn't stop the rest. Never print payloads, tokens or keys.
+- **Build 3, only once DevOps and ITSS agree how commands are started:** `command_handler` in `lambda_handler.py`, which runs only these two commands (any other name is refused) with the app's database role. Migrations and `eph_create_business_unit` stay out of it.
+- **Tests** (`tests/payments/test_recheck_command.py`, `tests/callbacks/test_resend_command.py`, `tests/test_command_handler.py`): dry run changes no row; pending and Maya paid → `succeeded` with one event and one outbox row; `failed` and Maya paid → `payment.succeeded_late`; `succeeded` and Maya failed → unchanged and reported; a different amount is not applied; one timeout doesn't stop the rest; no Maya ID → reference lookup; `dead` → `pending` with the same `event_id`, then `sweep` sends it; `sent` skipped without `--include-sent`; removed card skipped; `--commit` without `--by` or `--reason` is refused; more than 100 IDs refused; the handler refuses a command that isn't on the list.
+- **Watch:** before using `--include-sent` on `payment.succeeded_late`, check with Task 15's code that omi-backend doesn't record a second Treasury refund.
+- **Commits:** `PRDV-24238 - Add Recheck Payments Command`, `PRDV-24238 - Add Resend Callbacks Command`, then `PRDV-24238 - Add Support Command Lambda Handler` once agreed.
 
 ## omi-backend (`feature/PRDV-24238`, tests with `make pytest ARGS="…"`)
 

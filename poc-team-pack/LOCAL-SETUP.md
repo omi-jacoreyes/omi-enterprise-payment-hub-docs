@@ -48,7 +48,7 @@ Never run bare `python` or `pytest` on the host for EPH.
 - `EPH_MAYA_BASE_URL` (`https://pg-sandbox.paymaya.com`), `EPH_MAYA_WEBHOOK_IPS`
 - `EPH_MAYA_LOCAL_VAULT_PUBLIC_KEY`, `EPH_MAYA_LOCAL_VAULT_SECRET_KEY`, `EPH_MAYA_LOCAL_PWM_PUBLIC_KEY`, `EPH_MAYA_LOCAL_PWM_SECRET_KEY`, `EPH_MAYA_LOCAL_WEBHOOK_PUBLIC_KEY` (`LOCAL` is the merchant account's secret ref)
 - **Where the Maya values come from:** Maya's public sandbox keys are on [Sandbox Credentials and Cards](https://developers.maya.ph/reference/sandbox-credentials-and-cards). The `VAULT` pair comes from one of the Vault merchants listed as "Sandbox Party" (take the public and secret key of the same party). The `PWM` pair comes from a merchant labelled "PAY WITH MAYA (w/ QRPh)"; Vault keys don't work on Pay with Maya (`K007`). The same page lists the test cards, 3DS passwords and sandbox wallet accounts. These keys are shared by every Maya developer: register no webhooks on them, and start our references with `EPHPOC-`. Other Maya pages per task: `MAYA-REFERENCES.md`.
-- `EPH_CALLBACK_SECRET_SMOP` (must equal omi-backend's `EPH_CALLBACK_SECRET`)
+- `EPH_CALLBACK_SECRET_SMOP` (must equal omi-backend's `EPH_CALLBACK_SECRET`; EPH refuses to sign callbacks while it is empty)
 
 **omi-backend** (its env, as for other settings):
 - `EPH_BASE_URL`, `EPH_API_KEY` (printed once by `eph_create_business_unit`), `EPH_CALLBACK_SECRET`
