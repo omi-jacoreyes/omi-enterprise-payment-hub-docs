@@ -192,6 +192,13 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 
 **Environments:** local (Docker Postgres and Maya's public sandbox keys), staging, UAT, production.
 
+**Running commands without a server**
+- The service has no server to log in to, so its commands are Django commands started through a small Lambda. Each run is limited to 15 minutes.
+- **Most problems need no command.** The sweeper and the requery repair missed callbacks and unfinished payments every minute, and known data changes ship with a release as data migrations.
+- **Two support commands cover the rest:** one asks Maya again about given payments and applies the answer; the other sends a callback to the business unit again. Both show what they would do first and change nothing until told to.
+- The Lambda runs only the commands on an approved list, with the app's database role, and logs who ran each one and why. Migrations run apart from it, because they need the migration role.
+- Payment history is never edited. A correction adds a new `payment_event` row.
+
 **Who defines what**
 - **Our repo:** the Lambda functions, API Gateway routes, EventBridge schedule, CloudWatch alarms and SNS topic. They go in the service's deploy file, following the team's pattern: `serverless.yml` `resources:` in seven repos today, and AWS SAM in one.
 - **DevOps, in their own tool:** the HTTP API, custom domain and certificate, the Lambda execution role (limited to that environment's secrets and RDS Proxy), RDS and RDS Proxy, VPC and NAT (or a VPC endpoint), and the Secrets Manager entries, as for ParkMate and MBOS today.
@@ -344,6 +351,7 @@ Lighter alternative: Django Ninja, which writes endpoints as typed functions and
 | Can Maya Checkout, or another page Maya hosts, save a card to a Vault customer? | Maya | Not needed for the POC (the app team builds the card form, and the demo uses a test page). Worth knowing later, because Maya's hosted page would be SAQ A |
 | Deploy tool for the new service (Section 6); whether CloudFront fronts the custom domain | DevOps | Ask with the DevOps request |
 | How database migrations and the business unit setup command run on staging and production (Section 6) | DevOps | Our design names no runner yet. Ask with the DevOps request |
+| Who may start the support commands on production, and can that be approved once instead of for every run (Section 6)? | ITSS, DevOps | Production pipelines belong to ITSS. Not asked yet |
 | Is Sentry still active, and should the service use it? | DevOps | `SENTRY_DSN` exists in omi-backend settings; whether it is live is unconfirmed |
 | SMOne app team's integration date | Product | Not confirmed yet |
 

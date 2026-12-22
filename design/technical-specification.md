@@ -179,6 +179,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 - The sweeper claims outbox rows with a lease: one statement takes rows with `FOR UPDATE SKIP LOCKED`, adds an attempt and moves `next_attempt_at` forward, then commits. It sends after the commit and marks the row `sent`. No lock is held during an HTTP call, and a Lambda timeout still counts the attempt.
 - Outbox rows written on the webhook and return paths start 60 seconds out, so the sweeper doesn't race the inline attempt.
 - A `card.saved` row whose card has since been removed is marked `dead`.
+- The resend command sets a `dead` row back to `pending`, due now, with zero attempts, and the sweeper sends it. The `event_id` stays the same, and a `card.saved` row for a removed card is never resent.
 - Removing a card and the card return route lock the card row.
 - The card requery scans only `save_only` cards; a pay-and-save card follows its payment's result.
 

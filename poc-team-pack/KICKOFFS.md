@@ -163,6 +163,19 @@ Ladder 4 (Postgres grants). Needed for the first staging deploy, like Task 22.
 
 ---
 
+### Task 24: Support commands: recheck payments and resend callbacks (after the demo, once Tasks 5b and 9 are in)
+
+Ladder 2 (reuses Task 9's lookup, Task 7's `apply_provider_status` and Task 5b's `sweep`). Owner and date are set at the Jan 15 checkpoint. It doesn't block "staging ready" on Jan 29, but it must be done before UAT.
+
+- **Why:** EPH runs on Lambda, so nobody can log in and fix a payment by hand, and each new script on production needs its own request to ITSS. These two commands cover the likely payment problems without new code.
+- **Build 1, `eph_recheck_payments --payment pay_… [--payment …]`** (`eph/payments/management/commands/`): asks Maya for each payment and applies the answer through `apply_provider_status` with source `requery`. Move Task 9's per-payment lookup into one function that both use. It also works on `failed`, `expired` and `cancelled` payments, which the every-minute requery skips. It never moves a `succeeded` payment back: it prints the difference for a person to look at.
+- **Build 2, `eph_resend_callbacks --payment pay_… | --card card_…`** (`eph/callbacks/management/commands/`): sets that payment's or card's `dead` outbox rows to `pending`, due now, `attempts = 0`; the sweeper sends them within a minute. The `event_id` stays the same. A row already `sent` is resent only with `--include-sent`. A `card.saved` row for a removed card is skipped.
+- **Both commands:** a dry run by default, which changes nothing in EPH and prints one line per ID; `--commit` applies it and then needs `--by` and `--reason`. Each commit run logs `EPH-AUDIT` with the command, the IDs, who and why. At most 100 IDs per run, to stay well under Lambda's 15 minutes. One bad ID or Maya timeout is reported and doesn't stop the rest. Never print payloads, tokens or keys.
+- **Build 3, only once DevOps and ITSS agree how commands are started:** `command_handler` in `lambda_handler.py`, which runs only these two commands (any other name is refused) with the app's database role. Migrations and `eph_create_business_unit` stay out of it.
+- **Tests** (`tests/payments/test_recheck_command.py`, `tests/callbacks/test_resend_command.py`, `tests/test_command_handler.py`): dry run changes no row; pending and Maya paid → `succeeded` with one event and one outbox row; `failed` and Maya paid → `payment.succeeded_late`; `succeeded` and Maya failed → unchanged and reported; a different amount is not applied; one timeout doesn't stop the rest; no Maya ID → reference lookup; `dead` → `pending` with the same `event_id`, then `sweep` sends it; `sent` skipped without `--include-sent`; removed card skipped; `--commit` without `--by` or `--reason` is refused; more than 100 IDs refused; the handler refuses a command that isn't on the list.
+- **Watch:** before using `--include-sent` on `payment.succeeded_late`, check with Task 15's code that omi-backend doesn't record a second Treasury refund.
+- **Commits:** `PRDV-24238 - Add Recheck Payments Command`, `PRDV-24238 - Add Resend Callbacks Command`, then `PRDV-24238 - Add Support Command Lambda Handler` once agreed.
+
 ## omi-backend (`feature/PRDV-24238`, tests with `make pytest ARGS="…"`)
 
 ### Task 13: Maya gateway, routing switch, EPH client (Kazuya, Dec 21 to 22, reviewed by Jaco)

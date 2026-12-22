@@ -53,7 +53,7 @@ The demo says plainly that real webhook delivery and retries, the IP allowlist o
 
 ## 3. Scope
 
-**In:** Maya Wallet one-time payment (Pay with Maya), Vault cards (one-time with 3DS, pay and save, pay with a saved card, save only, list, remove), return routes, status API, callback outbox and sweeper, payment and card requery, Maya webhook endpoint (proven by replayed payloads), omi-backend checkout branches, callback endpoint, saved Maya cards in GraphQL, demo page. For the staging deploy: loading secrets from Secrets Manager and the app database role's table access (Tasks 22 and 23).
+**In:** Maya Wallet one-time payment (Pay with Maya), Vault cards (one-time with 3DS, pay and save, pay with a saved card, save only, list, remove), return routes, status API, callback outbox and sweeper, payment and card requery, Maya webhook endpoint (proven by replayed payloads), omi-backend checkout branches, callback endpoint, saved Maya cards in GraphQL, demo page. For the staging deploy: loading secrets from Secrets Manager and the app database role's table access (Tasks 22 and 23). After the demo: two support commands, recheck payments and resend callbacks (Task 24).
 
 **Only if Maya's void/refund API spec arrives by Jan 15:** refunds and voids through EPH (Task 21). Otherwise they move to staging.
 
@@ -113,7 +113,7 @@ Repo gotchas:
 
 - The demo slice has 9 working days (holidays: Dec 24 to 25, Dec 30 to 31, Jan 1) and no slack. **Check Jan 5:** if the slice is behind, the Jan 8 demo shows cards only and the wallet follows on staging.
 - **Tests in the slice:** each slice task ships the tests that guard money (idempotent create, order created once, callback signature, amount format, the timeout lookup). Its other kickoff tests land by the Jan 15 checkpoint.
-- **Checkpoint Jan 15:** if cards are behind, Tasks 11 and 17 (save a card only) land on staging during the run-through week instead. Tasks 22 and 23 don't move: the first deploy needs them.
+- **Checkpoint Jan 15:** if cards are behind, Tasks 11 and 17 (save a card only) land on staging during the run-through week instead. Tasks 22 and 23 don't move: the first deploy needs them. Also set the owner and date for Task 24 (support commands); it doesn't block staging ready, but it must be done before UAT.
 - **Split by repo, so neither dev waits on the other in the demo slice.** Jaco owns the EPH core; Kazuya owns omi-backend and builds against `CONTRACTS.md`, mocking EPH in tests. Kazuya also works in EPH: Task 12 (wallet) in the slice, and Tasks 8, 9 and 5b plus the demo page. The one remaining cross-wait is Task 12's wiring on Task 7 (Jan 5); the Jan 5 check covers it (cards-only demo).
 - **Integration days:** Jan 6 (card and wallet end to end, locally), Jan 15 (checkpoint, now also saved cards), Jan 22 (everything). Between them, pull the other dev's branch only when a task builds on it.
 - **Contract changes:** any change to `CONTRACTS.md` Sections 2, 3 or 6 gets a `DECISIONS.md` entry and a same-day chat to the other dev. The request, response and callback examples in `CONTRACTS.md` are the test fixtures on both sides.
@@ -142,7 +142,7 @@ After the tech discussion: staging hardening (Task 19 and the gateway follow-ups
 | Tasks 3, 4, 13, 22 | AC1 (connections, keys, auth) |
 | Tasks 4, 6, 12, 16, 18; QR Ph write-up | AC2, AC7 |
 | Tasks 6, 11 (`openapi.yaml`); app integration spec | AC3 |
-| Tasks 5a, 5b, 7, 8, 9, 15; Task 20 human-run checks | AC4 |
+| Tasks 5a, 5b, 7, 8, 9, 15, 24; Task 20 human-run checks | AC4 |
 | Task 4 error mapping; Task 20 human-run checks (`TESTING.md` Section 4) | AC5 |
 | Any change to `design/`; Task 23 | AC6 |
 | Task 21 or the refund write-up (Jaco) | AC8 |
