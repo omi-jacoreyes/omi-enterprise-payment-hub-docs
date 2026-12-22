@@ -12,13 +12,13 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 
 | AC | Topic | Status | Where it is shown or documented |
 |---|---|---|---|
-| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, and EPH's API keys and signed callbacks, proven by tests. EPH ↔ Maya and callback verification on the SMOP backend side still to come |
-| AC2 | Creating payments (card, Maya Wallet, QR Ph) | Not started | |
+| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, EPH's API keys and signed callbacks, and EPH's Maya client, proven by tests. The Maya client is not yet checked against the sandbox. Callback verification on the SMOP backend side still to come |
+| AC2 | Creating payments (card, Maya Wallet, QR Ph) | In progress | AC2 Results: EPH's one-time card call to Maya, proven by tests against Maya's documented replies. Not yet run in the sandbox |
 | AC3 | Endpoint spec for the app team | Not started | |
 | AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, proven by tests. Status changes, the retries and the end-to-end flow still to come |
-| AC5 | Errors, limits and sandbox gaps | Not started | |
+| AC5 | Errors, limits and sandbox gaps | In progress | AC5 Results: how EPH reads Maya's errors, from Maya's documentation. Sandbox checks still to come |
 | AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: the data model is built with one added rule, and one change was added to the SMOP backend's change list during the build |
-| AC7 | Integration requirements per method | Not started | |
+| AC7 | Integration requirements per method | In progress | AC7 Results: endpoints, data and key for a one-time card payment, from Maya's documentation |
 | AC8 | Refund and void | Not started | |
 | AC9 | Saved cards and wallet linking | Not started | |
 | AC10 | SMOP payment data and MBOS | Not started | |
@@ -73,13 +73,18 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - EPH refuses to sign a callback when its secret is missing or empty.
   - EPH signs every callback with the business unit's secret: an HMAC-SHA256 of the send-time timestamp and the exact body, in the `X-Payment-Timestamp` and `X-Payment-Signature` headers. A test recomputes the signature the way the SMOP backend will and checks the timestamp is current.
 - EPH evidence: EPH tests in `tests/business_units`, `tests/api/test_authentication.py` and `tests/callbacks` (65 passed).
+- EPH ↔ Maya, shown by tests against mocked replies. **The replies are written from Maya's documentation and are not yet checked against the sandbox:**
+  - EPH calls Maya with Basic authentication: the secret key as the username and an empty password.
+  - Keys come from environment variables named per merchant account and per product (Vault for cards, Pay with Maya for the wallet). A missing secret key stops the call with a configuration error, and a key never appears when the key object is printed.
+  - Every call has a connection limit of about 3 seconds and a reply limit of 10 seconds.
+- EPH ↔ Maya evidence: `test_maya_client.py` and `test_maya_credentials.py` in EPH's `tests/providers` (25 passed).
 - Findings:
   - The Maya gateway is hidden from the shop's list of payment gateways. Shoppers reach it only through the switch in `checkoutPaymentCreate`, so the app keeps sending today's values. The checkout's gateway list already left it out.
   - `checkoutComplete` refuses Maya payments, as it already does for iPay88. A Maya order is created only from EPH's callback, never on the app's word.
   - `MAYA_ENABLED_CHANNELS` is the switch for Maya. The e-wallet plugin's PayMaya toggle doesn't apply to shoppers routed to Maya.
   - `PAYMAYA` stays out of `MAYA_ENABLED_CHANNELS` on shared environments until the Maya Wallet checkout branch is built. Until then, the existing Xendit e-wallet view would handle a routed wallet payment.
 - Open items:
-  - EPH ↔ Maya connection and Maya key handling, in EPH.
+  - A real call from EPH to the Maya sandbox.
   - Verifying EPH's callbacks on the SMOP backend side (HMAC signature with a time window).
   - An end-to-end call from the SMOP backend to a running EPH.
 
@@ -93,11 +98,18 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - Saved cards are covered under AC9.
 
 **Results**
-- Status: Not started
-- Shown:
-- Evidence:
+- Status: In progress
+- Shown: EPH's one-time card call to Maya, proven by tests against mocked replies. The replies are written from Maya's documentation and are not yet checked against the sandbox:
+  - EPH sends the card token, the exact amount, the payment reference unchanged, and one EPH return address for success, failure and cancel. It sends no buyer details.
+  - Maya's reply gives the page the shopper must open for 3DS, and the payment stays pending until Maya reports a final status.
+  - EPH keeps only an agreed list of fields from Maya's reply. Buyer details, card tokens and metadata are dropped before anything is stored.
+- Evidence: `test_maya_provider.py` and `test_maya_mapping.py` in EPH's `tests/providers` (67 passed).
 - Findings:
+  - Maya's documentation shows amounts as text in its examples and as numbers in its field list. EPH reads both exactly and never rounds.
 - Open items:
+  - Record the real sandbox replies and run the tests against them.
+  - Confirm that Maya accepts a card payment with no buyer details.
+  - The EPH endpoint that creates a payment, the Maya Wallet call and the sandbox run.
 
 ### AC3: Endpoint spec for the app team
 
@@ -148,11 +160,25 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - What the sandbox cannot test, and where each gap gets tested instead.
 
 **Results**
-- Status: Not started
-- Shown:
-- Evidence:
+- Status: In progress
+- Shown: how EPH reads Maya's errors, proven by tests against mocked replies. The replies are written from Maya's documentation and are not yet checked against the sandbox:
+
+  | What Maya does | How EPH reads it |
+  |---|---|
+  | No reply in time, connection lost, server error (5xx), a redirect, or a success reply that can't be read | Result unknown, maybe charged. Never read as failed |
+  | Rejects the request (4xx) | Rejected, with Maya's code kept. A used or expired card token is `PY0007` |
+  | Finds no payment for our reference (an empty list, or 404 with `PY0009`) | Not found |
+  | Any other error on that lookup, such as a wrong key | An error, never "not found" |
+  | Reports `PAYMENT_FAILED` or `AUTH_FAILED` | Payment failed |
+
+- Evidence: EPH tests in `tests/providers` (92 passed).
 - Findings:
+  - Maya documents a 404 error, not an empty list, when no payment has our reference. EPH accepts both.
+  - Maya lists payment statuses that EPH has no rule for yet: `PAYMENT_INVALID`, `ACCOUNT_ABUSE`, `AUTHORIZED`, `CAPTURED`, `DONE` and `CAPTURE_HOLD_EXPIRED`. EPH leaves the payment unchanged when it sees one.
 - Open items:
+  - Whether `PAYMENT_INVALID` and `ACCOUNT_ABUSE` are final failures (question for Maya). Until then, such a payment stays pending.
+  - Sandbox checks: wrong 3DS password, reused card token, a lookup that finds nothing, expired 3DS page.
+  - What the shopper sees for each case.
 
 ### AC6: Recommended approach, changes, dependencies and security
 
@@ -174,11 +200,19 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - QR Ph from Maya's documentation.
 
 **Results**
-- Status: Not started
-- Shown:
-- Evidence:
+- Status: In progress
+- Shown: the one-time card payment, from Maya's documentation:
+
+  | Step | Maya endpoint | Key | Data needed |
+  |---|---|---|---|
+  | Turn the card into a token (app) | `POST /payments/v1/payment-tokens` | Vault public | Card number, expiry, CVC |
+  | Create the payment | `POST /payments/v1/payments` | Vault secret | Card token, amount, currency, our reference, return addresses |
+  | Read the payment | `GET /payments/v1/payments/{paymentId}` | Vault secret | Maya's payment ID |
+  | Find the payment by our reference | `GET /payments/v1/payment-rrns/{reference}` | Vault secret | Our reference |
+
+- Evidence: `test_maya_provider.py` in EPH's `tests/providers` covers the last three calls.
 - Findings:
-- Open items:
+- Open items: Maya Wallet, pay and save, saved card, save only, and QR Ph.
 
 ### AC8: Refund and void
 
