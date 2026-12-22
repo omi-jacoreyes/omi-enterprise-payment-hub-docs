@@ -15,7 +15,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 | AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, and EPH's API keys and signed callbacks, proven by tests. EPH ↔ Maya and callback verification on the SMOP backend side still to come |
 | AC2 | Creating payments (card, Maya Wallet, QR Ph) | Not started | |
 | AC3 | Endpoint spec for the app team | Not started | |
-| AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, proven by tests. Status changes, the retries and the end-to-end flow still to come |
+| AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, and the SMOP backend's shared "create order once" step, proven by tests. Status changes, the retries, the SMOP backend's callback endpoint and the end-to-end flow still to come |
 | AC5 | Errors, limits and sandbox gaps | Not started | |
 | AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: the data model is built with one added rule, and one change was added to the SMOP backend's change list during the build |
 | AC7 | Integration requirements per method | Not started | |
@@ -131,12 +131,19 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - A redirect reply counts as a failure and is not followed, so a callback is never re-sent somewhere else.
   - A callback that is already sent, or cancelled because its card was removed, is never sent again.
   - Removing a saved card cancels only that card's waiting callbacks.
-- Evidence: EPH tests in `tests/callbacks` (10 passed).
+- Shown: the SMOP backend's "create order once" step is shared by Xendit and Maya, proven by tests with a Maya-shaped "paid" message:
+  - The first "paid" message creates one order and copies the card details (approval code, paid time, card brand, last digits) onto the payment in the same transaction. A repeated message creates no second order and leaves those details as they were.
+  - A "paid" message for an abandoned attempt records one Treasury refund event and no order, however often it arrives.
+  - A second "paid" message with a different provider payment ID records an invalid-payment event instead of a second order.
+  - Xendit's behaviour is unchanged: the step moved out of the Xendit view as it was, and the Xendit tests give the same result before and after.
+- Evidence: EPH tests in `tests/callbacks` (10 passed). SMOP backend: `make pytest ARGS="saleor/tests/payment/test_paid_notifications.py"` (6 passed); the Xendit tests `test_xendit_webhooks.py`, `test_xendit_notifications.py`, `test_xendit_notification_checks.py` and `test_xendit_v3.py` give 182 passed before and after the move.
 - Findings:
   - The first delivery attempt runs only after the status change is committed. Sending inside the transaction would tell the SMOP backend about a change that isn't saved yet, while holding the payment's lock during the HTTP call.
+  - In the POC, a Maya payment records the same "charge started" event type as Xendit, because the shared step moved unchanged. Reports that count that event by name will see Maya payments under it.
 - Open items:
   - Status changes from Maya's answer, the shopper's return and the requery.
   - Retries with backoff for callbacks that failed their first attempt.
+  - The SMOP backend's endpoint for EPH's callbacks, which uses the shared step.
   - The end-to-end flow: Maya, then EPH, then the SMOP backend creating the order once.
 
 ### AC5: Errors, limits and sandbox gaps
