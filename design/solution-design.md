@@ -175,7 +175,7 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 - **One merchant account:** SMOP uses one Maya merchant account for both General Merchandise and Food & Beverage, so a shopper's saved card works on both.
 - **Verification:** Maya sends no card webhook, so the service learns a card's state from its card return route and the card requery.
 - **Who may use a card:** only its owner. omi-backend checks the logged-in user, and the service checks the shopper's `customer_ref`.
-- **What the app shows:** the app keeps its existing card list. omi-backend keeps a display copy of Maya cards, written only by the service's `card.saved` callback.
+- **What the app shows:** the app keeps its existing card list. omi-backend keeps a display copy of Maya cards, written only by the service's `card.saved` callback. Shoppers on Maya for cards see only their Maya cards, since their card payments go through the service, which can't charge a Xendit card.
 - **Risk to watch:** a saved-card charge without 3DS is the fastest path to a double charge. The look-up-first rule on timeouts (Section 8) and the abandoned-attempt handling (Section 5.2) apply in full, and both are tested with saved cards.
 
 ## 6. AWS deployment
@@ -279,7 +279,7 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 - Empty the allowlist (or the channel list) and omi-backend routes new payments back to Xendit.
 - Both are env vars, so a rollback is a DevOps change plus an omi-backend restart, not instant. Plan for that in the runbook.
 - EPH, omi-backend's callback endpoint and its requery stay on, so pending Maya payments and refunds still complete.
-- Saved Maya cards are hidden from users moved back to Xendit, since only Maya can charge them, and show again if they return (Technical Specification, Section 1).
+- Saved Maya cards are hidden from users moved back to Xendit, since only Maya can charge them, and show again if they return. Their Xendit cards, hidden while they were on Maya, show again (Technical Specification, Section 1).
 
 **Regression matrix** (local and staging, since Xendit stays live):
 - Users not on the allowlist: PAYMAYA, ShopeePay and GrabPay on Xendit V2 and V3.
