@@ -115,7 +115,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - A payment EPH cannot send to Maya, because a setting is missing or the method isn't built yet, is returned as `failed` with an `EPH-ALERT`. It is never left pending.
   - A repeat returns the existing payment even if the return URL allowlist or the merchant account changed after the first request.
   - A request that names a saved card or asks to save the card gets `400` until saved cards are built (AC9).
-- Evidence: EPH tests in `tests/payments`, `tests/api/test_payments_api.py` and `tests/api/test_ids.py` (118 passed).
+- Evidence: EPH tests in `tests/payments`, `tests/api/test_payments_api.py` and `tests/api/test_ids.py` (119 passed).
 - Findings:
   - Maya's documentation shows amounts as text in its examples and as numbers in its field list. EPH reads both exactly and never rounds.
   - A Maya rejection is returned as a `201` with the payment `failed`, not as an error, because the payment exists and its status is final.
@@ -162,11 +162,12 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - Shown: what EPH does when a Maya create times out or Maya answers with a server error ("maybe charged"), proven by tests with Maya mocked:
   - EPH looks the payment up at Maya by reference before doing anything else. It never marks the payment failed for a timeout.
   - Maya finds nothing: EPH creates the one-time payment once more, because an unpaid 3DS page charges nothing. For a saved card it never creates again, because that charge needs no 3DS; the payment stays pending for the requery.
+  - Maya refuses that second create because the card token was already used: the first create did reach Maya, so the result is unknown, not failed. The payment stays pending for the requery, with an `EPH-ALERT`, so the shopper isn't asked to pay twice.
   - Maya finds exactly one payment with our amount and currency: EPH takes its Maya ID. Applying its status is part of the status changes still to come.
   - Maya finds payments with another amount or currency (the public sandbox keys are shared), or more than one match: EPH takes none of them, raises an `EPH-ALERT`, and leaves the payment pending.
   - The lookup fails too: the payment stays pending with no Maya page, and the SMOP backend shows the shopper the check-order loader.
   - Maya's lookup can lag behind a create, so EPH may create a second unpaid Maya payment with the same reference. A later lookup that finds both keeps the Maya ID EPH already saved, so the duplicate doesn't block the payment.
-- Evidence: `tests/payments/test_create_payment.py` in EPH (41 passed).
+- Evidence: `tests/payments/test_create_payment.py` in EPH (42 passed).
 - Findings:
   - Callbacks are delivered at least once: the same callback can arrive more than once, so the SMOP backend treats a repeat as a no-op. It already does, because an order is created only once per payment.
   - The first delivery attempt runs only after the status change is committed. Sending inside the transaction would tell the SMOP backend about a change that isn't saved yet, while holding the payment's lock during the HTTP call.
