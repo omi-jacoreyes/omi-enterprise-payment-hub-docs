@@ -19,8 +19,8 @@ Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https:/
 | PR | Tasks | When |
 |---|---|---|
 | 1 | Tasks 1 to 3 | Merged Dec 22 |
-| 2 | Task 5a | Opened Dec 22 |
-| 3 | Task 4 | After PR 2 is merged. The doc-based fixtures are replaced by the Vault recordings before it merges. Kazuya branches `feature/PRDV-24238-maya-wallet` once it is pushed |
+| 2 | Task 5a | Merged Dec 23 |
+| 3 | Task 4 | Opened Dec 23. Its fixtures are recorded from the sandbox. Kazuya branches `feature/PRDV-24238-maya-wallet` once it is pushed |
 | 4 | Task 6 | After Task 4 |
 | 5 | Task 7, plus Task 12 once its branch is merged into the feature branch | By Jan 5 |
 | Later | Tasks 8, 9 and 5b (from `safety-nets`), 10, 11, 22, 23 and 24, one PR per task as each lands | By Jan 22 |
@@ -107,6 +107,7 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `CreatePaymentRequest`: `merchant_account`, `method`, `reference`, `amount`, `return_url`, `card_token`, `provider_customer_id`, `provider_card_token`.
 - `ProviderTimeout` (timeout, connection error **or 5xx**: the result is unknown) and `ProviderError(code, message, http_status)` (4xx only). A redirect, or a success reply EPH can't read or that has no payment ID, is also `ProviderTimeout`. A 4xx with no Maya code gets the code `http_<status>`.
 - `find_by_reference` returns `[]` when Maya has no payment for the reference: an empty list or `404` with code `PY0009`. Any other 4xx raises `ProviderError`, so a wrong key is never read as "not found".
+- Neither Maya's lookup by reference nor its read by payment ID returns the 3DS page for an unpaid payment (sandbox). Only the create reply has it, so `redirect_url` is `None` on every `get_status` and `find_by_reference` result for a card.
 - `amount` has 2 places and is never rounded: `1500.504` stays `1500.504`, so it can't match a `1500.50` row. `payload` holds amounts as strings, so it can be stored as JSON. `channel` is Maya's `fundSource.type`. `paid_at` is set only for `PAYMENT_SUCCESS`: `paymentAt`, else `updatedAt`.
 - `PaymentProvider` protocol: `create`, `get_status(merchant_account, method, provider_payment_id)`, `find_by_reference(merchant_account, method, reference) -> list`, `verify_webhook(merchant_account, headers, body, source_ip) -> ProviderPayment | None`, `create_customer`, `link_card`, `get_card`, `delete_card`.
 - `verify_webhook` returns `None` only when verification fails. A verified body that isn't a payment returns a snapshot with `status=None` and no reference, so it is audited and gets a 200.
