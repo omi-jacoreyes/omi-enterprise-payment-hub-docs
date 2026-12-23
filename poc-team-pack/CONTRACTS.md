@@ -37,7 +37,7 @@ Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https:/
 - **Idempotency:** a repeat `POST /v1/payments` with the same body returns the payment as it is now (`200`), including `pending` with `redirect_url: null` while the first request is still running. A different body with the same reference → `409 idempotency_conflict`.
 - **Amounts:** decimal strings with exactly 2 places (`"1500.50"`), `0 < amount <= 999999999.99`, currency `PHP` only. 3 places → `400 validation_error`. EPH sends Maya a JSON number (`float(amount)` at the HTTP edge) and reads Maya's JSON with `parse_float=Decimal`.
 - **IDs:** `pay_<uuid hex>`, `card_<uuid hex>`, `rfd_<uuid hex>`; the outbox `event_id` is a plain UUID.
-- **Errors:** `{"code": "...", "message": "..."}`. Codes: `unauthorized` 401, `validation_error` 400, `return_url_not_allowed` 400, `not_found` 404, `saved_card_not_found` 404, `idempotency_conflict` 409, `provider_error` 502.
+- **Errors:** `{"code": "...", "message": "..."}`. Codes: `unauthorized` 401, `validation_error` 400, `return_url_not_allowed` 400, `not_found` 404, `saved_card_not_found` 404, `idempotency_conflict` 409. `POST /v1/payments` never answers `502 provider_error`: a Maya rejection is `201` with `status: failed` and `redirect_url: null` (table above).
 - **Return URLs** must be on the business unit's allowlist: scheme, host, port and path match exactly; the query is ignored; fragments are rejected.
 - **Time** is stored in UTC. `Asia/Manila` only for the void/refund cutoff (Task 21).
 - **Timeouts:** Maya `(3.05, 10)`; inline callback 2 s; sweeper callback 5 s; omi-backend → EPH 10 s.
