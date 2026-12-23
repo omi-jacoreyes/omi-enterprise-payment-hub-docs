@@ -72,7 +72,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - A return URL must match the business unit's list exactly (scheme, host, port and path). URLs written to look like an allowed one are rejected.
   - EPH refuses to sign a callback when its secret is missing or empty.
   - EPH signs every callback with the business unit's secret: an HMAC-SHA256 of the send-time timestamp and the exact body, in the `X-Payment-Timestamp` and `X-Payment-Signature` headers. A test recomputes the signature the way the SMOP backend will and checks the timestamp is current.
-- EPH evidence: EPH tests in `tests/business_units`, `tests/api/test_authentication.py` and `tests/callbacks` (63 passed).
+- EPH evidence: EPH tests in `tests/business_units`, `tests/api/test_authentication.py` and `tests/callbacks` (65 passed).
 - Findings:
   - The Maya gateway is hidden from the shop's list of payment gateways. Shoppers reach it only through the switch in `checkoutPaymentCreate`, so the app keeps sending today's values. The checkout's gateway list already left it out.
   - `checkoutComplete` refuses Maya payments, as it already does for iPay88. A Maya order is created only from EPH's callback, never on the app's word.
@@ -131,8 +131,9 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - A redirect reply counts as a failure and is not followed, so a callback is never re-sent somewhere else.
   - A callback that is already sent, or cancelled because its card was removed, is never sent again.
   - Removing a saved card cancels only that card's waiting callbacks.
-- Evidence: EPH tests in `tests/callbacks` (10 passed).
+- Evidence: EPH tests in `tests/callbacks` (12 passed).
 - Findings:
+  - Callbacks are delivered at least once: the same callback can arrive more than once, so the SMOP backend treats a repeat as a no-op. It already does, because an order is created only once per payment.
   - The first delivery attempt runs only after the status change is committed. Sending inside the transaction would tell the SMOP backend about a change that isn't saved yet, while holding the payment's lock during the HTTP call.
 - Open items:
   - Status changes from Maya's answer, the shopper's return and the requery.

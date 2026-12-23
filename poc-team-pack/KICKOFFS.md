@@ -49,8 +49,8 @@ Ladder 5 (`requests`) + 6.
 Ladder 3 (`hmac`) + 5 (`requests`, pinned in this task because Task 4 hadn't landed) + 6. Needs only Tasks 2 and 3. Built on `feature/PRDV-24238` right before Task 7, which consumes it. The sweeper is Task 5b (Kazuya, part 2).
 
 - **Build:** `eph/callbacks/signing.py` (`sign`) and `services.py` (`enqueue`, `deliver`, `try_inline`, `cancel_pending`; see `CONTRACTS.md` Sections 3 and 5). `deliver` signs with the send-time timestamp on every attempt and sends only if the row is still `pending`.
-- **Tests:** signature = HMAC-SHA256 of `timestamp.` + body; same subject and type queued twice keeps one; inline 2xx marks `sent` with valid headers (the `responses` callback recomputes the signature with the runtime secret); inline failure leaves `pending` with `last_error`; `deliver` skips a row that is no longer `pending` (no HTTP call); `cancel_pending` marks only that card's pending rows. Added during the build: a connection error and a missing callback secret each return `False` and store `last_error`; a redirect is not followed and counts as a failure.
-- **Commits:** `PRDV-24238 - Add Requests And Responses`, `Add Callback Signing`, `Add Signed Callback Outbox With Inline Delivery`
+- **Tests:** signature = HMAC-SHA256 of `timestamp.` + body; same subject and type queued twice keeps one; inline 2xx marks `sent` with valid headers (the `responses` callback recomputes the signature with the runtime secret); inline failure leaves `pending` with `last_error`; `deliver` skips a row that is no longer `pending` (no HTTP call); `cancel_pending` marks only that card's pending rows. Added during the build: a connection error and a missing callback secret each return `False` and store `last_error`; a redirect is not followed and counts as a failure; a database error on the read or the final update returns `False` instead of raising.
+- **Commits:** `PRDV-24238 - Add Requests And Responses`, `Add Callback Signing`, `Add Signed Callback Outbox With Inline Delivery`, `Keep Callback Delivery From Raising On Database Errors`
 
 ### Task 5b: Callback outbox sweeper (Kazuya, Jan 13 to 14, with Task 9, reviewed by Jaco)
 
