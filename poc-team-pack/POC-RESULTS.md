@@ -77,7 +77,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - EPH calls Maya with Basic authentication: the secret key as the username and an empty password.
   - Keys come from environment variables named per merchant account and per product (Vault for cards, Pay with Maya for the wallet). A missing secret key stops the call with a configuration error, and a key never appears when the key object is printed.
   - Every call has a connection limit of about 3 seconds and a reply limit of 10 seconds.
-- EPH ↔ Maya evidence: `test_maya_client.py` and `test_maya_credentials.py` in EPH's `tests/providers` (25 passed).
+- EPH ↔ Maya evidence: `test_maya_client.py` and `test_maya_credentials.py` in EPH's `tests/providers` (26 passed).
 - Findings:
   - The Maya gateway is hidden from the shop's list of payment gateways. Shoppers reach it only through the switch in `checkoutPaymentCreate`, so the app keeps sending today's values. The checkout's gateway list already left it out.
   - `checkoutComplete` refuses Maya payments, as it already does for iPay88. A Maya order is created only from EPH's callback, never on the app's word.
@@ -103,7 +103,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - EPH sends the card token, the exact amount, the payment reference unchanged, and one EPH return address for success, failure and cancel. It sends no buyer details.
   - Maya's reply gives the page the shopper must open for 3DS, and the payment stays pending until Maya reports a final status.
   - EPH keeps only an agreed list of fields from Maya's reply. Buyer details, card tokens and metadata are dropped before anything is stored.
-- Evidence: `test_maya_provider.py` and `test_maya_mapping.py` in EPH's `tests/providers` (67 passed).
+- Evidence: `test_maya_provider.py` and `test_maya_mapping.py` in EPH's `tests/providers` (75 passed).
 - Findings:
   - Maya's documentation shows amounts as text in its examples and as numbers in its field list. EPH reads both exactly and never rounds.
 - Open items:
@@ -165,13 +165,13 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 
   | What Maya does | How EPH reads it |
   |---|---|
-  | No reply in time, connection lost, server error (5xx), a redirect, or a success reply that can't be read | Result unknown, maybe charged. Never read as failed |
-  | Rejects the request (4xx) | Rejected, with Maya's code kept. A card token that already paid is `PY0007` |
+  | No reply in time, connection lost, server error (5xx), request timeout (408), a redirect, or a success reply that can't be read or has a field in an unexpected format | Result unknown, maybe charged. Never read as failed |
+  | Rejects the request (any other 4xx) | Rejected, with Maya's code kept. A card token that already paid is `PY0007` |
   | Finds no payment for our reference (an empty list, or 404 with `PY0009`) | Not found |
   | Any other error on that lookup, such as a wrong key | An error, never "not found" |
   | Reports `PAYMENT_FAILED` or `AUTH_FAILED` | Payment failed |
 
-- Evidence: EPH tests in `tests/providers` (92 passed).
+- Evidence: EPH tests in `tests/providers` (101 passed).
 - Findings:
   - Maya answers 404 with `PY0009`, not an empty list, when no payment has our reference (sandbox). EPH accepts both.
   - A failed 3DS also comes with Maya's error `PY0100`, "Authentication failed." EPH does not keep this code yet.
