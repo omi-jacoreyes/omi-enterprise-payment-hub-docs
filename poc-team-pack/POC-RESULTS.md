@@ -103,7 +103,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - EPH sends the card token, the exact amount, the payment reference unchanged, and one EPH return address for success, failure and cancel. It sends no buyer details.
   - Maya's reply gives the page the shopper must open for 3DS, and the payment stays pending until Maya reports a final status.
   - EPH keeps only an agreed list of fields from Maya's reply. Buyer details, card tokens and metadata are dropped before anything is stored.
-- Evidence: `test_maya_provider.py` and `test_maya_mapping.py` in EPH's `tests/providers` (75 passed).
+- Evidence: `test_maya_provider.py` and `test_maya_mapping.py` in EPH's `tests/providers` (82 passed).
 - Findings:
   - Maya's documentation shows amounts as text in its examples and as numbers in its field list. EPH reads both exactly and never rounds.
 - Open items:
@@ -168,10 +168,11 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   | No reply in time, connection lost, server error (5xx), request timeout (408), a redirect, or a success reply that can't be read or has a field in an unexpected format | Result unknown, maybe charged. Never read as failed |
   | Rejects the request (any other 4xx) | Rejected, with Maya's code kept. A card token that already paid is `PY0007` |
   | Finds no payment for our reference (an empty list, or 404 with `PY0009`) | Not found |
-  | Any other error on that lookup, such as a wrong key | An error, never "not found" |
+  | Refuses a lookup because of the key (401 or 403) or a rate limit (429) | Result unknown, never "not found" and never failed |
+  | Any other error on a lookup | An error, never "not found" |
   | Reports `PAYMENT_FAILED` or `AUTH_FAILED` | Payment failed |
 
-- Evidence: EPH tests in `tests/providers` (101 passed).
+- Evidence: EPH tests in `tests/providers` (108 passed).
 - Findings:
   - Maya answers 404 with `PY0009`, not an empty list, when no payment has our reference (sandbox). EPH accepts both.
   - A failed 3DS also comes with Maya's error `PY0100`, "Authentication failed." EPH does not keep this code yet.

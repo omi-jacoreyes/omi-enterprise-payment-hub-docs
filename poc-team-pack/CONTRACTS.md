@@ -89,7 +89,7 @@ The payment object and card object shapes are in TS Section 2. They are the same
 | `PAYMENT_CANCELLED` | `cancelled` |
 | anything else (`PENDING_TOKEN`, `PENDING_PAYMENT`, `FOR_AUTHENTICATION`, `AUTHENTICATING`, `AUTH_NOT_ENROLLED`, `AUTH_SUCCESS`, `PAYMENT_PROCESSING`, `VOIDED`, `REFUNDED`) | no change |
 
-Card states: `PREVERIFICATION` → `preverification`, `VERIFYING` → `verifying`, `VERIFIED` → `verified`, `EXPIRED` → `expired`, anything else → `failed`.
+Card states: `PREVERIFICATION` → `preverification`, `VERIFYING` → `verifying`, `VERIFIED` → `verified`, `EXPIRED` → `expired`, `VERIFICATION_FAILED` → `failed`, anything else (Maya's `ADDED` included) → no change.
 
 `apply_provider_status` (Task 7) is the single locked write path that the webhook, return, requery and create (path D) all use:
 1. Reference, amount or currency differ from our row → audit event, `EPH-ALERT snapshot mismatch`, no change.
@@ -97,16 +97,16 @@ Card states: `PREVERIFICATION` → `preverification`, `VERIFYING` → `verifying
 3. `succeeded` again with a different Maya payment ID → audit event, `EPH-ALERT duplicate provider payment`, no change.
 4. Allowed: `pending → succeeded | failed | cancelled | expired`, and `expired | failed | cancelled → succeeded` (sends `payment.succeeded_late`). Anything else is audited and ignored.
 
-Payload fields kept from Maya (everything else is dropped before storing): `id`, `status`, `requestReferenceNumber`, `amount`, `currency`, `totalAmount`, `receiptNumber`, `approvalCode`, `createdAt`, `updatedAt`, `paymentAt`, `fundSource.type`, `fundSource.details.{scheme,last4,masked}`, `canVoid`, `canRefund`, `receipt.transactionId`.
+Payload fields kept from Maya (everything else is dropped before storing): `id`, `status`, `requestReferenceNumber`, `amount`, `currency`, `totalAmount`, `receiptNumber`, `approvalCode`, `createdAt`, `updatedAt`, `paymentAt`, `fundSource.type`, `fundSource.details.{scheme,last4}`, `canVoid`, `canRefund`, `receipt.transactionId`.
 
 ## 5. EPH interfaces between tasks
 
 **Task 4 (`eph/providers/base.py`):**
 - `ProviderPayment` (frozen dataclass): `provider_payment_id`, `request_reference_number`, `status` (EPH status or `None`), `raw_status`, `amount: Decimal`, `currency`, `paid_at`, `receipt_number`, `transaction_id`, `approval_code`, `card_brand`, `card_last4`, `channel`, `redirect_url`, `payload`.
-- `ProviderCard`: `provider_card_token`, `state`, `masked_number`, `brand`, `expiry_month`, `expiry_year`, `is_default`, `verification_url`.
+- `ProviderCard`: `provider_card_token`, `state` (EPH card state or `None`; `None` changes nothing), `masked_number`, `brand`, `expiry_month`, `expiry_year`, `is_default`, `verification_url`.
 - `CreatePaymentRequest`: `merchant_account`, `method`, `reference`, `amount`, `return_url`, `card_token`, `provider_customer_id`, `provider_card_token`.
-- `ProviderTimeout` (timeout, connection error, **5xx or 408**: the result is unknown) and `ProviderError(code, message, http_status)` (any other 4xx). A redirect, or a success reply EPH can't read, that has no payment ID or that has a field in an unexpected format, is also `ProviderTimeout`. A 4xx with no Maya code gets the code `http_<status>`.
-- `find_by_reference` returns `[]` when Maya has no payment for the reference: an empty list or `404` with code `PY0009`. Any other 4xx raises `ProviderError`, so a wrong key is never read as "not found".
+- `ProviderTimeout` (timeout, connection error, **5xx or 408**: the result is unknown) and `ProviderError(code, message, http_status)` (any other 4xx). On the lookups (`get_status`, `find_by_reference`), 401, 403 and 429 are `ProviderTimeout` too, because a key problem or a rate limit says nothing about the payment; on `create` they stay `ProviderError`. A redirect, or a success reply EPH can't read, that has no payment ID or that has a field in an unexpected format, is also `ProviderTimeout`. A 4xx with no Maya code gets the code `http_<status>`.
+- `find_by_reference` returns `[]` when Maya has no payment for the reference: an empty list or `404` with code `PY0009`. Every other reply raises, so a wrong key is never read as "not found".
 - Neither Maya's lookup by reference nor its read by payment ID returns the 3DS page for an unpaid payment (sandbox). Only the create reply has it, so `redirect_url` is `None` on every `get_status` and `find_by_reference` result for a card.
 - `amount` has 2 places and is never rounded: `1500.504` stays `1500.504`, so it can't match a `1500.50` row. `payload` holds amounts as strings, so it can be stored as JSON. `channel` is Maya's `fundSource.type`. `paid_at` is set only for `PAYMENT_SUCCESS`: `paymentAt`, else `updatedAt`.
 - `PaymentProvider` protocol: `create`, `get_status(merchant_account, method, provider_payment_id)`, `find_by_reference(merchant_account, method, reference) -> list`, `verify_webhook(merchant_account, headers, body, source_ip) -> ProviderPayment | None`, `create_customer`, `link_card`, `get_card`, `delete_card`.
