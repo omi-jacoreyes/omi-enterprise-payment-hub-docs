@@ -216,11 +216,11 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - What Finance needs in MBOS for the new gateway.
 
 **Results**
-- Status: Not started
+- Status: In progress
 - Shown:
-- Evidence:
-- Findings:
-- Open items:
+- Evidence: Maya confirmed in writing that the settlement report's "Merchant RRN" column is the `requestReferenceNumber` we send, which for SMOP is `smop_trans_id`.
+- Findings: Finance can reconcile on Merchant RRN, so `gateway_trans_id` keeps storing `smop_trans_id` as Xendit V3 does today, and MBOS needs no change for the reference.
+- Open items: Finance's choice of column. Only if Finance reconciles on "Transaction Reference Number" instead: which Maya ID fills it (`id` or `receipt.transactionId`; both are stored). Whether online Vault payments, voids and refunds appear in the same report.
 
 ### AC11: Authorize now, capture later (cards only)
 

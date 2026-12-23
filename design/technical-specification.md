@@ -221,7 +221,7 @@ Any other change is logged in `payment_event` and ignored. For omi-backend, `cha
 | `gateway` | Maya gateway (`smop.payments.maya`, placeholder) |
 | `payment_method_type` | Kept as set at checkout (MBOS checks `card` for card fees) |
 | `channel_code` | Maya channel |
-| `gateway_trans_id` | `smop_trans_id`, as Xendit V3 stores today, matching the settlement report's "Merchant RRN" column (to confirm with Maya). If Finance reconciles on "Transaction Reference Number" (Maya's ID) instead, copy the matching Maya ID here (Solution Design, Section 11). Other report columns we already store, for cross-checks: Auth Code = `approval_code`, Card Number (masked) = `card_last4`, Transaction Amount = `amount`, MID = the merchant account. Settlement Currency Amount is net of Maya's fees, a Finance and MBOS concern |
+| `gateway_trans_id` | `smop_trans_id`, as Xendit V3 stores today, matching the settlement report's "Merchant RRN" column (confirmed by Maya). If Finance reconciles on "Transaction Reference Number" (Maya's ID) instead, copy the matching Maya ID here (Solution Design, Section 11). Other report columns we already store, for cross-checks: Auth Code = `approval_code`, Card Number (masked) = `card_last4`, Transaction Amount = `amount`, MID = the merchant account. Settlement Currency Amount is net of Maya's fees, a Finance and MBOS concern |
 | `gateway_payment_request_id` | EPH payment ID (which leads to Maya's payment ID) |
 | `gateway_refund_request_id` | Maya void or refund ID, set on the cancellation path only, which matches what the MBOS sync expects today |
 | `charge_status` | Fully or partly refunded, from `refunded_amount` |
