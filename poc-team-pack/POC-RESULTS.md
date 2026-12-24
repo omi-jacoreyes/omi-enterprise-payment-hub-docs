@@ -13,7 +13,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 | AC | Topic | Status | Where it is shown or documented |
 |---|---|---|---|
 | AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, EPH's API keys and signed callbacks, and EPH's Maya client, proven by tests that use recorded sandbox replies. EPH itself has not called the sandbox yet. Callback verification on the SMOP backend side still to come |
-| AC2 | Creating payments (card, Maya Wallet, QR Ph) | In progress | AC2 Results: EPH's create-payment endpoint for one-time card payments and its call to Maya, proven by tests against Maya's documented replies. Not yet run in the sandbox |
+| AC2 | Creating payments (card, Maya Wallet, QR Ph) | In progress | AC2 Results: EPH's create-payment endpoint for one-time card payments and its call to Maya, proven by tests against replies recorded from the sandbox. EPH itself has not called the sandbox yet |
 | AC3 | Endpoint spec for the app team | In progress | AC3 Results: `openapi.yaml` describes EPH's payment endpoints, their payloads, error responses and the Bearer key. The app integration spec is still to come |
 | AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, the "maybe charged" lookup when a Maya create times out, and the single locked status change with the shopper's return from Maya, proven by tests. The retries, Maya's notifications, the requery and the end-to-end flow still to come |
 | AC5 | Errors, limits and sandbox gaps | In progress | AC5 Results: how EPH reads Maya's errors. A wrong 3DS password, a reused card token and an unknown reference are checked in the sandbox; the other checks are still to come |
@@ -120,7 +120,6 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - Maya's documentation shows amounts as text in its examples and as numbers in its field list. EPH reads both exactly and never rounds.
   - A Maya rejection is returned as a `201` with the payment `failed`, not as an error, because the payment exists and its status is final.
 - Open items:
-  - Record the real sandbox replies and run the tests against them.
   - Confirm that Maya accepts a card payment with no buyer details.
   - The Maya Wallet call and the sandbox run.
 
