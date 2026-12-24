@@ -103,19 +103,19 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - EPH sends the card token, the exact amount, the payment reference unchanged, and one EPH return address for success, failure and cancel. It sends no buyer details.
   - Maya's reply gives the page the shopper must open for 3DS, and the payment stays pending until Maya reports a final status.
   - EPH keeps only an agreed list of fields from Maya's reply. Buyer details, card tokens and metadata are dropped before anything is stored.
-- Evidence: `test_maya_provider.py` and `test_maya_mapping.py` in EPH's `tests/providers` (82 passed).
+- Evidence: `test_maya_provider.py` and `test_maya_mapping.py` in EPH's `tests/providers` (83 passed).
 - Shown: EPH's payment endpoints (`POST /v1/payments`, `GET /v1/payments/{id}`, `GET /v1/payments?reference=`) for one-time card payments, proven by tests with Maya mocked:
   - The reply gives the SMOP backend what the app needs: EPH's `pay_` payment ID, the status, and `redirect_url`, the Maya page to open for 3DS.
   - The reference is the idempotency key. The same body sent again returns the same payment and the same `redirect_url` (`200`), with no second call to Maya, even while the first request is still waiting on Maya. A different body with the same reference gets `409 idempotency_conflict`.
   - EPH saves the payment before it calls Maya, and holds no database transaction during the call.
-  - Requests are checked before anything is saved: the reference format (no `C-` prefix, at most 36 characters), the amount (a string with at most 2 decimals, from 0.01 to 999,999,999.99), `PHP` only, the card fields for each method, `metadata` up to 8 KB, and the return URL allowlist.
-  - Amounts come back with exactly 2 decimals (`"1500.5"` in, `"1500.50"` out).
+  - Requests are checked before anything is saved: the reference format (no `C-` prefix, at most 36 characters), the amount (a string with exactly 2 decimals, from 0.01 to 999,999,999.99), `PHP` only, the card fields for each method, `metadata` up to 8 KB, and the return URL allowlist.
+  - An amount without exactly 2 decimals, such as `"1500.5"` or `"1500"`, gets the same `400` as any other bad amount.
   - Each business unit sees only its own payments; another unit's payment is `404`.
-  - A rejection from Maya (4xx) returns the payment as `failed`, recorded in the payment's audit trail.
+  - A rejection from Maya (4xx) returns the payment as `failed`, recorded in the payment's audit trail. A refusal because of the key (401 or 403) or a rate limit (429) also raises an `EPH-ALERT`, so a key mix-up doesn't look like every card failing.
   - A payment EPH cannot send to Maya, because a setting is missing or the method isn't built yet, is returned as `failed` with an `EPH-ALERT`. It is never left pending.
   - A repeat returns the existing payment even if the return URL allowlist or the merchant account changed after the first request.
   - A request that names a saved card or asks to save the card gets `400` until saved cards are built (AC9).
-- Evidence: EPH tests in `tests/payments`, `tests/api/test_payments_api.py` and `tests/api/test_ids.py` (119 passed).
+- Evidence: EPH tests in `tests/payments`, `tests/api/test_payments_api.py` and `tests/api/test_ids.py` (134 passed).
 - Findings:
   - Maya's documentation shows amounts as text in its examples and as numbers in its field list. EPH reads both exactly and never rounds.
   - A Maya rejection is returned as a `201` with the payment `failed`, not as an error, because the payment exists and its status is final.
@@ -163,11 +163,12 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - EPH looks the payment up at Maya by reference before doing anything else. It never marks the payment failed for a timeout.
   - Maya finds nothing: EPH creates the one-time payment once more, because an unpaid 3DS page charges nothing. For a saved card it never creates again, because that charge needs no 3DS; the payment stays pending for the requery.
   - Maya refuses that second create because the card token was already used: the first create did reach Maya, so the result is unknown, not failed. The payment stays pending for the requery, with an `EPH-ALERT`, so the shopper isn't asked to pay twice.
+  - Maya refuses that second create because of the key (401 or 403) or a rate limit (429): that says nothing about the first create, so the payment also stays pending for the requery, with an `EPH-ALERT`.
   - Maya finds exactly one payment with our amount and currency: EPH takes its Maya ID. Applying its status is part of the status changes still to come.
   - Maya finds payments with another amount or currency (the public sandbox keys are shared), or more than one match: EPH takes none of them, raises an `EPH-ALERT`, and leaves the payment pending.
   - The lookup fails too: the payment stays pending with no Maya page, and the SMOP backend shows the shopper the check-order loader.
   - Maya's lookup can lag behind a create, so EPH may create a second unpaid Maya payment with the same reference. A later lookup that finds both keeps the Maya ID EPH already saved, so the duplicate doesn't block the payment.
-- Evidence: `tests/payments/test_create_payment.py` in EPH (42 passed).
+- Evidence: `tests/payments/test_create_payment.py` in EPH (49 passed).
 - Findings:
   - Callbacks are delivered at least once: the same callback can arrive more than once, so the SMOP backend treats a repeat as a no-op. It already does, because an order is created only once per payment.
   - The first delivery attempt runs only after the status change is committed. Sending inside the transaction would tell the SMOP backend about a change that isn't saved yet, while holding the payment's lock during the HTTP call.
@@ -191,13 +192,13 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   | What Maya does | How EPH reads it |
   |---|---|
   | No reply in time, connection lost, server error (5xx), request timeout (408), a redirect, or a success reply that can't be read or has a field in an unexpected format | Result unknown, maybe charged. Never read as failed |
-  | Rejects the request (any other 4xx) | Rejected, with Maya's code kept. A card token that already paid is `PY0007` |
+  | Rejects the request (any other 4xx) | Rejected, with Maya's code kept. A card token that already paid is `PY0007`. A create refused because of the key (401 or 403) or a rate limit (429) also raises an alert; on the second create after a timeout, that refusal and `PY0007` are result unknown (AC4) |
   | Finds no payment for our reference (an empty list, or 404 with `PY0009`) | Not found |
   | Refuses a lookup because of the key (401 or 403) or a rate limit (429) | Result unknown, never "not found" and never failed |
   | Any other error on a lookup | An error, never "not found" |
   | Reports `PAYMENT_FAILED` or `AUTH_FAILED` | Payment failed |
 
-- Evidence: EPH tests in `tests/providers` (108 passed).
+- Evidence: EPH tests in `tests/providers` (109 passed).
 - Findings:
   - Maya answers 404 with `PY0009`, not an empty list, when no payment has our reference (sandbox). EPH accepts both.
   - A failed 3DS also comes with Maya's error `PY0100`, "Authentication failed." EPH does not keep this code yet.
