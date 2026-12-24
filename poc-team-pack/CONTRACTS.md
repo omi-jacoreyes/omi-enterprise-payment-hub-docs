@@ -14,15 +14,15 @@ What each task depends on and what it must deliver. If you need to change a name
 
 Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https://github.com/sm-omi/omi-enterprise-payment-hub), docs at [omi-jacoreyes/omi-enterprise-payment-hub-docs](https://github.com/omi-jacoreyes/omi-enterprise-payment-hub-docs) (Jaco adds Kazuya as a collaborator). Each dev pushes their own branches; Claude never pushes. A task branch reaches the shared feature branch through a PR the other dev reviews, merged without squashing. omi-backend is the shared production repo: Kazuya pushes its branches on Jaco's go-ahead.
 
-**EPH pull requests into `main`:** one PR per task, from `feature/PRDV-24238`, reviewed by the other dev, normal merge (no squash). Every PR comes from the same branch, so anything pushed while a PR is open joins it. So Jaco's tasks are built on local temporary branches, `temp/PRDV-24238-task-<n>`, each cut from the previous task's temporary branch when it builds on it. When the open PR is merged, the next task's commits are cherry-picked oldest to newest onto `feature/PRDV-24238`, pushed, and opened as the next PR. A temporary branch is deleted once its task is on `main`. A task branch (`maya-wallet`, `safety-nets`) first merges into `feature/PRDV-24238`, then reaches `main` with the next PR.
+**EPH pull requests into `main`:** one PR per task, reviewed by the other dev, normal merge (no squash). From PR 3 on the task PRs are stacked: each task has its own branch (`feature/PRDV-24238` for Task 4, then `feature/PRDV-24238-task-<n>`), and each PR's base is the branch of the task below it. The stack is merged bottom up: PR 3 into `main`, then PR 4, then PR 5. Review fixes on an open PR are new commits, never a rebase or force push; a lower PR's fixes reach the PR above through a normal merge commit. The local `temp/PRDV-24238-task-<n>` branches used before are retired. A task branch (`maya-wallet`, `safety-nets`) first merges into `feature/PRDV-24238`, then reaches `main` with the next PR.
 
 | PR | Tasks | When |
 |---|---|---|
 | 1 | Tasks 1 to 3 | Merged Dec 22 |
 | 2 | Task 5a | Merged Dec 23 |
-| 3 | Task 4 | Opened Dec 23. Its fixtures are recorded from the sandbox. Kazuya branches `feature/PRDV-24238-maya-wallet` once it is pushed |
-| 4 | Task 6 | After Task 4 |
-| 5 | Task 7, plus Task 12 once its branch is merged into the feature branch | By Jan 5 |
+| 3 | Task 4 | Merged. Its fixtures are recorded from the sandbox. Kazuya branches `feature/PRDV-24238-maya-wallet` once it is pushed |
+| 4 | Task 6, stacked on PR 3 | Merged |
+| 5 | Task 7, stacked on PR 4 | Merged |
 | Later | Tasks 8, 9 and 5b (from `safety-nets`), 10, 11, 22, 23 and 24, one PR per task as each lands | By Jan 22 |
 
 **Shared files, one owner per part:**
