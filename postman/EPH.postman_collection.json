@@ -1,0 +1,121 @@
+{
+  "info": {
+    "name": "EPH",
+    "description": "Enterprise Payment Hub API. Set eph_api_key in your environment's current value only. Get maya_card_token from Maya's Create Payment Token with the Vault public key and a test card from Maya's Sandbox Credentials page.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{eph_api_key}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Payments",
+      "item": [
+        {
+          "name": "Create card payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{eph_base_url}}/v1/payments",
+              "host": [
+                "{{eph_base_url}}"
+              ],
+              "path": [
+                "v1",
+                "payments"
+              ]
+            },
+            "description": "201 for a new payment, 200 for a repeat with the same body, 409 idempotency_conflict for a different body with the same reference. Open redirect_url for Maya's 3DS page. A Maya rejection returns 201 with status failed; a Maya timeout returns 201 pending with redirect_url null.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reference\": \"{{payment_reference}}\",\n  \"amount\": \"1500.50\",\n  \"currency\": \"PHP\",\n  \"method\": \"card\",\n  \"return_url\": \"{{return_url}}\",\n  \"metadata\": {},\n  \"card_token\": \"{{maya_card_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "    pm.collectionVariables.set(\"payment_id\", pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get payment by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{eph_base_url}}/v1/payments/{{payment_id}}",
+              "host": [
+                "{{eph_base_url}}"
+              ],
+              "path": [
+                "v1",
+                "payments",
+                "{{payment_id}}"
+              ]
+            },
+            "description": "The payment object. Another business unit's payment returns 404."
+          },
+          "response": []
+        },
+        {
+          "name": "Get payment by reference",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{eph_base_url}}/v1/payments?reference={{payment_reference}}",
+              "host": [
+                "{{eph_base_url}}"
+              ],
+              "path": [
+                "v1",
+                "payments"
+              ],
+              "query": [
+                {
+                  "key": "reference",
+                  "value": "{{payment_reference}}"
+                }
+              ]
+            },
+            "description": "The payment object for this business unit's reference."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "payment_id",
+      "value": ""
+    }
+  ]
+}

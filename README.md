@@ -11,7 +11,7 @@ Design documents and team packs for the **Enterprise Payment Hub (EPH)**. EPH is
 | `design/diagrams/` | Architecture, "paid" sequence, refund/void sequence, data model (SVG source + PNG for Confluence) | Re-render the PNG whenever its SVG changes |
 | `poc-team-pack/` | The PRDV-24238 Maya POC team pack: how we build the local POC, task by task | Archived after the POC demo |
 | `CLAUDE.md` | Rules for Claude sessions in this repo, and the docs-update workflow every code change follows | Change the two templates in `poc-team-pack/claude/` with it |
-| `postman/` (added in Task 20) | `EPH.postman_collection.json` (EPH API, a signed-callback request, omi-backend GraphQL calls for the Maya flows) and `EPH-local.postman_environment.json` (variable names; secret values empty) | Update it in the same PR as any endpoint change, like `openapi.yaml` |
+| `postman/` (started in Task 6, completed in Task 20) | `EPH.postman_collection.json` (EPH API, a signed-callback request, omi-backend GraphQL calls for the Maya flows) and `EPH-local.postman_environment.json` (variable names; secret values empty) | Update it in the same PR as any endpoint change, like `openapi.yaml` |
 
 The glossary (`GLOSSARY.md`) and architecture decision records (`docs/adr/`) live in the **app repo**, `omi-enterprise-payment-hub`, next to the code they name.
 

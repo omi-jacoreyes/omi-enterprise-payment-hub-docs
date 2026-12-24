@@ -63,7 +63,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 - **Idempotency:**
   - `POST /v1/payments`: the `reference` (unique per business unit) is the key. It is up to 36 characters (Maya's `requestReferenceNumber` limit), letters, digits, `_` and `-`, and may not start with `C-`, so it is sent to Maya as is. A repeat with the same body returns the current payment; a different body returns `409`.
   - Refunds: they need an `Idempotency-Key`, with the same behaviour.
-- **Amounts:** decimal strings in pesos (`"1500.50"`), currency `PHP`.
+- **Amounts:** decimal strings in pesos with exactly 2 decimals (`"1500.50"`), currency `PHP`. Any other form, `"1500.5"` included, is rejected.
 - **IDs:** UUIDs with a type prefix (`pay_…`, `card_…`), so the unauthenticated return URLs can't be guessed.
 - **Merchant account:** payment and card calls may pass a `merchant_account_code`; without it, the business unit's default account is used.
 - **`metadata`:** up to 8 KB, and no personal data.
