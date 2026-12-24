@@ -14,6 +14,17 @@ What each task depends on and what it must deliver. If you need to change a name
 
 Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https://github.com/sm-omi/omi-enterprise-payment-hub), docs at [omi-jacoreyes/omi-enterprise-payment-hub-docs](https://github.com/omi-jacoreyes/omi-enterprise-payment-hub-docs) (Jaco adds Kazuya as a collaborator). Each dev pushes their own branches; Claude never pushes. A task branch reaches the shared feature branch through a PR the other dev reviews, merged without squashing. omi-backend is the shared production repo: Kazuya pushes its branches on Jaco's go-ahead.
 
+**EPH pull requests into `main`:** one PR per task, from `feature/PRDV-24238`, reviewed by the other dev, normal merge (no squash). Every PR comes from the same branch, so anything pushed while a PR is open joins it. So Jaco's tasks are built on local temporary branches, `temp/PRDV-24238-task-<n>`, each cut from the previous task's temporary branch when it builds on it. When the open PR is merged, the next task's commits are cherry-picked oldest to newest onto `feature/PRDV-24238`, pushed, and opened as the next PR. A temporary branch is deleted once its task is on `main`. A task branch (`maya-wallet`, `safety-nets`) first merges into `feature/PRDV-24238`, then reaches `main` with the next PR.
+
+| PR | Tasks | When |
+|---|---|---|
+| 1 | Tasks 1 to 3 | Merged Dec 22 |
+| 2 | Task 5a | Merged Dec 23 |
+| 3 | Task 4 | Opened Dec 23. Its fixtures are recorded from the sandbox. Kazuya branches `feature/PRDV-24238-maya-wallet` once it is pushed |
+| 4 | Task 6 | After Task 4 |
+| 5 | Task 7, plus Task 12 once its branch is merged into the feature branch | By Jan 5 |
+| Later | Tasks 8, 9 and 5b (from `safety-nets`), 10, 11, 22, 23 and 24, one PR per task as each lands | By Jan 22 |
+
 **Shared files, one owner per part:**
 - `eph/providers/maya/provider.py`: `create` dispatches by method to `_create_card` (Task 4), `_create_saved_card` (Task 10) and `_create_wallet` (Task 12). Key choice (Vault or Pay with Maya) lives in `get_status` / `find_by_reference`.
 - `saleor/payment/gateways/maya/checkout.py`: one function per task: `return_url_for` (Task 13), `start_card_payment` (Task 16), `start_wallet_payment` (Task 18).
@@ -57,6 +68,7 @@ The payment object and card object shapes are in TS Section 2. They are the same
 - **Types:** `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `card.saved`, `card.save_failed` (and `refund.*` only with Task 21).
 - **Delivery:** an outbox row is written in the same transaction as the status change. EPH tries it inline (2 s), and the sweeper retries due rows with backoff `1, 2, 4, 8, 15, 30, 60, 60, 60, 60` minutes, 10 attempts, then marks it `dead` and logs `EPH-ALERT callback dead event_id=<id>`. Webhook and return rows start 60 s out; API and requery rows are due at once.
 - **One event per (subject, type):** a duplicate is a no-op.
+- **At least once:** the same callback (same `event_id`) can arrive more than once, for example when a 2xx reply is lost, or when the sweeper picks up a row while the inline attempt is still sending it. The receiver treats a repeat as a no-op and replies `2xx`.
 - **omi-backend replies:** `2xx` = done (including "ignored"); `401` = bad signature or old timestamp; `500` = order creation failed, so the outbox retries.
 
 **omi-backend branch order for payment events** (Task 15, same lookups as Xendit V3):
@@ -77,7 +89,7 @@ The payment object and card object shapes are in TS Section 2. They are the same
 | `PAYMENT_CANCELLED` | `cancelled` |
 | anything else (`PENDING_TOKEN`, `PENDING_PAYMENT`, `FOR_AUTHENTICATION`, `AUTHENTICATING`, `AUTH_NOT_ENROLLED`, `AUTH_SUCCESS`, `PAYMENT_PROCESSING`, `VOIDED`, `REFUNDED`) | no change |
 
-Card states: `PREVERIFICATION` → `preverification`, `VERIFYING` → `verifying`, `VERIFIED` → `verified`, `EXPIRED` → `expired`, anything else → `failed`.
+Card states: `PREVERIFICATION` → `preverification`, `VERIFYING` → `verifying`, `VERIFIED` → `verified`, `EXPIRED` → `expired`, `VERIFICATION_FAILED` → `failed`, anything else (Maya's `ADDED` included) → no change.
 
 `apply_provider_status` (Task 7) is the single locked write path that the webhook, return, requery and create (path D) all use:
 1. Reference, amount or currency differ from our row → audit event, `EPH-ALERT snapshot mismatch`, no change.
@@ -85,19 +97,22 @@ Card states: `PREVERIFICATION` → `preverification`, `VERIFYING` → `verifying
 3. `succeeded` again with a different Maya payment ID → audit event, `EPH-ALERT duplicate provider payment`, no change.
 4. Allowed: `pending → succeeded | failed | cancelled | expired`, and `expired | failed | cancelled → succeeded` (sends `payment.succeeded_late`). Anything else is audited and ignored.
 
-Payload fields kept from Maya (everything else is dropped before storing): `id`, `status`, `requestReferenceNumber`, `amount`, `currency`, `totalAmount`, `receiptNumber`, `approvalCode`, `createdAt`, `updatedAt`, `paymentAt`, `fundSource.type`, `fundSource.details.{scheme,last4,masked}`, `canVoid`, `canRefund`, `receipt.transactionId`.
+Payload fields kept from Maya (everything else is dropped before storing): `id`, `status`, `requestReferenceNumber`, `amount`, `currency`, `totalAmount`, `receiptNumber`, `approvalCode`, `createdAt`, `updatedAt`, `paymentAt`, `fundSource.type`, `fundSource.details.{scheme,last4}`, `canVoid`, `canRefund`, `receipt.transactionId`.
 
 ## 5. EPH interfaces between tasks
 
 **Task 4 (`eph/providers/base.py`):**
 - `ProviderPayment` (frozen dataclass): `provider_payment_id`, `request_reference_number`, `status` (EPH status or `None`), `raw_status`, `amount: Decimal`, `currency`, `paid_at`, `receipt_number`, `transaction_id`, `approval_code`, `card_brand`, `card_last4`, `channel`, `redirect_url`, `payload`.
-- `ProviderCard`: `provider_card_token`, `state`, `masked_number`, `brand`, `expiry_month`, `expiry_year`, `is_default`, `verification_url`.
+- `ProviderCard`: `provider_card_token`, `state` (EPH card state or `None`; `None` changes nothing), `masked_number`, `brand`, `expiry_month`, `expiry_year`, `is_default`, `verification_url`.
 - `CreatePaymentRequest`: `merchant_account`, `method`, `reference`, `amount`, `return_url`, `card_token`, `provider_customer_id`, `provider_card_token`.
-- `ProviderTimeout` (timeout, connection error **or 5xx**: the result is unknown) and `ProviderError(code, message, http_status)` (4xx only).
+- `ProviderTimeout` (timeout, connection error, **5xx or 408**: the result is unknown) and `ProviderError(code, message, http_status)` (any other 4xx). On the lookups (`get_status`, `find_by_reference`), 401, 403 and 429 are `ProviderTimeout` too, because a key problem or a rate limit says nothing about the payment; on `create` they stay `ProviderError`. A redirect, or a success reply EPH can't read, that has no payment ID or that has a field in an unexpected format, is also `ProviderTimeout`. A 4xx with no Maya code gets the code `http_<status>`.
+- `find_by_reference` returns `[]` when Maya has no payment for the reference: an empty list or `404` with code `PY0009`. Every other reply raises, so a wrong key is never read as "not found".
+- Neither Maya's lookup by reference nor its read by payment ID returns the 3DS page for an unpaid payment (sandbox). Only the create reply has it, so `redirect_url` is `None` on every `get_status` and `find_by_reference` result for a card.
+- `amount` has 2 places and is never rounded: `1500.504` stays `1500.504`, so it can't match a `1500.50` row. `payload` holds amounts as strings, so it can be stored as JSON. `channel` is Maya's `fundSource.type`. `paid_at` is set only for `PAYMENT_SUCCESS`: `paymentAt`, else `updatedAt`.
 - `PaymentProvider` protocol: `create`, `get_status(merchant_account, method, provider_payment_id)`, `find_by_reference(merchant_account, method, reference) -> list`, `verify_webhook(merchant_account, headers, body, source_ip) -> ProviderPayment | None`, `create_customer`, `link_card`, `get_card`, `delete_card`.
 - `verify_webhook` returns `None` only when verification fails. A verified body that isn't a payment returns a snapshot with `status=None` and no reference, so it is audited and gets a 200.
 - `get_provider(merchant_account)` imports `MayaProvider` inside the function: `maya/provider.py` imports `base.py`, so a top-level import is circular.
-- `credentials.maya_keys(merchant_account, "vault" | "pwm")` reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_{PUBLIC|SECRET}_KEY`.
+- `credentials.maya_keys(merchant_account, "vault" | "pwm")` reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_{PUBLIC|SECRET}_KEY`. A missing secret key raises `ImproperlyConfigured`; a missing public key is `None`.
 
 **Task 3 (`eph/api/authentication.py`):** every DRF view needs a business-unit API key by default. `business_unit_of(request)` returns the `BusinessUnit`. A public DRF view (return routes in Tasks 7 and 11, the webhook in Task 8) opts out with `authentication_classes = []` and `permission_classes = [AllowAny]`.
 
@@ -105,7 +120,7 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 
 **Task 5 (`eph/callbacks/services.py`): Task 5a (Jaco) builds `sign`, `enqueue`, `deliver`, `try_inline` and `cancel_pending`; Task 5b (Kazuya) builds `sweep`.**
 - `enqueue(business_unit, type, object_key, object_payload, *, payment=None, saved_card=None, refund=None, delay_seconds=0, now) -> UUID | None`, called inside the caller's `transaction.atomic()`; a duplicate returns `None`. `object_key` is `"payment"`, `"card"` or `"refund"`, the body key in Section 3.
-- `deliver(event_id, timeout) -> bool` never raises and sends only if the row is still `pending`. It does not follow redirects: only a 2xx marks the row `sent`. `last_error` is `HTTP <status>` or `<ExceptionName>: <message>`.
+- `deliver(event_id, timeout) -> bool` never raises (any error, a database error included, is logged with its class and returns `False`) and sends only if the row is still `pending`. It does not follow redirects: only a 2xx marks the row `sent`. `last_error` is `HTTP <status>` or `<ExceptionName>: <message>`.
 - Call `try_inline` only **after** the caller's `atomic()` has committed (Task 7: `apply_provider_status` returns the `event_id`; the view or job then calls `try_inline`). Inside the block, it would send a change that isn't committed yet and hold the row lock during the HTTP call.
 - `try_inline(event_id) -> bool` = `deliver(event_id, timeout=2.0)`: a failure stores only `last_error` (`attempts` and `next_attempt_at` change only in `sweep`). `sweep(now, batch_size=50) -> int`. `cancel_pending(*, saved_card) -> int` marks that card's `pending` rows `dead` (there is no `cancelled` status).
 - `sign(secret, timestamp, body) -> str` in `signing.py`.
