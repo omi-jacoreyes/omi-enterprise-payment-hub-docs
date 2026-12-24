@@ -128,9 +128,13 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `client.amount_str(Decimal) -> str`: exactly 2 places; `Payment.total` has 3 places, so `1500.500` → `"1500.50"`, and a nonzero third decimal raises `ValueError` (never rounded), as does any value it can't quantize (NaN, infinity, overflow).
 - `checkout.return_url_for(payment)` = `APP_BASE_URL` + the signed check-order URL from `XenditV3PaymentRequestMixin.get_loading_url`. Import the mixin inside `return_url_for`, not at the top of `checkout.py`: `views/main.py` (Task 16) and `views/xendit.py` (Task 18) import `checkout.py`, and `views/xendit.py` already imports `views/main.py`.
 
-**Task 14 (Kazuya), used by Task 15:** `saleor/payment/paid_notifications.py` with `PaidNotification` (protocol: `event`, `reference_id`, `payment_request_id`, `channel_code`, `outcome`), `create_order_once(...)`, `record_inactive_attempt(...)`, `handle_repeat(...)`. Xendit's behaviour is unchanged.
+**Task 14 (Kazuya), used by Task 15:** `saleor/payment/paid_notifications.py` with `PaidNotification` (protocol: `event`, `reference_id`, `payment_request_id`, `channel_code`, `outcome`; Xendit's `PaymentNotification` already fits it). Each returns the `JsonResponse` the Xendit webhook returned (200, or 500 when order creation failed so the sender retries). Xendit's behaviour is unchanged.
+- `create_order_once(request, notification, payment, body, *, log_tag, created_from, extra_fields=None)`: locks the payment; with no order yet, saves `channel_code`, `gateway_payment_request_id` (from `notification.payment_request_id`) and each `extra_fields` item (a Payment field name → value) in one save, then `perform_complete_checkout`, then the `ORDER_CREATED` event with `created_from`. With an order already, it calls `handle_repeat` and copies nothing. Build `extra_fields` from fixed field names, never from the payload: an unknown name fails the save, which returns 500.
+- `record_inactive_attempt(notification, payment, *, log_tag, alert_tag="[XENDIT_PAID_INACTIVE]")`: one Treasury refund `NO_ORDER_CREATED` event per `payment_request_id`, logged at error level with `alert_tag` first; no order.
+- `handle_repeat(notification, payment, *, log_tag)`: same or no stored provider ID → "order already created"; a different one on a paid message → `INVALID_PAYMENT` "second capture" event.
+- Logs come from the `saleor.payment.paid_notifications` logger (before Task 14, `saleor.payment.views.xendit`).
 
-**Task 15 (Jaco), used by Task 17 and the staging requery:** `verify_callback`, `handle_payment_event(request, event_type, payment_obj)`, `write_card_copy(card_obj)`, `MayaPaidNotification`.
+**Task 15 (Kazuya), used by Task 17 and the staging requery:** `verify_callback`, `handle_payment_event(request, event_type, payment_obj)`, `write_card_copy(card_obj)`, `MayaPaidNotification`.
 
 **What omi-backend does with EPH's create reply** (Task 16 cards, Task 18 wallet):
 
