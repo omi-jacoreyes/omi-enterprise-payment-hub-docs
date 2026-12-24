@@ -115,7 +115,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 - `POST {callback_url}` with body `{"event_id", "type", "occurred_at", "payment": <payment object>}`, or `"card": <card object>` for card events.
 - **The card object:** `id`, `customer_ref`, `brand`, `masked_number`, `expiry_month` and `expiry_year` (empty if Maya doesn't return them), `state`, `default`.
 - Headers: `X-Payment-Signature` (HMAC-SHA256 of `timestamp.body` with the business unit's callback secret) and `X-Payment-Timestamp`.
-- The receiver rejects timestamps older than 5 minutes and replies 2xx once it has handled the event, even when it was a duplicate.
+- The receiver checks the signature on the raw body before reading it, rejects timestamps more than 5 minutes old or ahead, and replies 2xx once it has handled the event, even when it was a duplicate or ignored. It never reads the routing switch, so a payment started before Maya is switched off still gets its order.
 - Event types: `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `refund.succeeded`, `refund.failed`, `card.saved`, `card.save_failed`. omi-backend dispatches on `type`: payment events go through the Solution Design, Section 5.2 branch order; card events write or skip the display copy (Section 1) and need no Payment row.
 
 **Return URL check:** `return_url` must match a per-business-unit allowlist on scheme, host, port and path. The query string changes per payment, so it isn't part of the match.

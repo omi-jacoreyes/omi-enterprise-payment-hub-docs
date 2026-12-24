@@ -12,15 +12,15 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 
 | AC | Topic | Status | Where it is shown or documented |
 |---|---|---|---|
-| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client and Maya routing switch, and EPH's API keys and signed callbacks, proven by tests. EPH ↔ Maya and callback verification on the SMOP backend side still to come |
+| AC1 | Connections: EPH ↔ Maya, SMOP backend ↔ EPH | In progress | AC1 Results: the SMOP backend's EPH client, Maya routing switch and check of EPH's signed callbacks, and EPH's API keys and callback signing, proven by tests. EPH ↔ Maya still to come |
 | AC2 | Creating payments (card, Maya Wallet, QR Ph) | Not started | |
 | AC3 | Endpoint spec for the app team | Not started | |
-| AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, and the SMOP backend's shared "create order once" step, proven by tests. Status changes, the retries, the SMOP backend's callback endpoint and the end-to-end flow still to come |
+| AC4 | Payment status handling | In progress | AC4 Results: EPH's callback outbox and its first delivery attempt, and the SMOP backend's endpoint for EPH's callbacks with its shared "create order once" step, proven by tests. Status changes, the retries and the end-to-end flow still to come |
 | AC5 | Errors, limits and sandbox gaps | Not started | |
 | AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: the data model is built with one added rule, and one change was added to the SMOP backend's change list during the build |
 | AC7 | Integration requirements per method | Not started | |
 | AC8 | Refund and void | Not started | |
-| AC9 | Saved cards and wallet linking | Not started | |
+| AC9 | Saved cards and wallet linking | In progress | AC9 Results: the SMOP backend keeps a display copy of each card EPH reports saved, proven by tests. Saving, paying with and removing cards still to come |
 | AC10 | SMOP payment data and MBOS | Not started | |
 | AC11 | Authorize now, capture later (cards) | Not started | |
 | AC12 | Maya environments | Not started | |
@@ -73,6 +73,12 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - EPH refuses to sign a callback when its secret is missing or empty.
   - EPH signs every callback with the business unit's secret: an HMAC-SHA256 of the send-time timestamp and the exact body, in the `X-Payment-Timestamp` and `X-Payment-Signature` headers. A test recomputes the signature the way the SMOP backend will and checks the timestamp is current.
 - EPH evidence: EPH tests in `tests/business_units`, `tests/api/test_authentication.py` and `tests/callbacks` (63 passed).
+- Shown: the SMOP backend checks every callback from EPH before reading it, proven by tests:
+  - It recomputes the HMAC-SHA256 of the timestamp and the exact body with the shared secret, and compares the two in constant time. A wrong signature, or a body changed after signing, gets `401`.
+  - A timestamp more than 5 minutes old, or more than 5 minutes ahead, gets `401`, so a captured callback can't be replayed later.
+  - With no secret set, every callback gets `401` and an alert is logged, because an empty key could be forged.
+  - Logs carry only IDs and the event type, never the secret, the signature or the body.
+- Evidence: SMOP backend `make pytest ARGS="saleor/tests/payment/test_maya_callbacks.py"` (signature and timestamp cases) and `test_eph_callback_view.py` (the endpoint's `401` cases).
 - Findings:
   - The Maya gateway is hidden from the shop's list of payment gateways. Shoppers reach it only through the switch in `checkoutPaymentCreate`, so the app keeps sending today's values. The checkout's gateway list already left it out.
   - `checkoutComplete` refuses Maya payments, as it already does for iPay88. A Maya order is created only from EPH's callback, never on the app's word.
@@ -80,7 +86,6 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - `PAYMAYA` stays out of `MAYA_ENABLED_CHANNELS` on shared environments until the Maya Wallet checkout branch is built. Until then, the existing Xendit e-wallet view would handle a routed wallet payment.
 - Open items:
   - EPH ↔ Maya connection and Maya key handling, in EPH.
-  - Verifying EPH's callbacks on the SMOP backend side (HMAC signature with a time window).
   - An end-to-end call from the SMOP backend to a running EPH.
 
 ### AC2: Creating payments
@@ -136,14 +141,22 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - A "paid" message for an abandoned attempt records one Treasury refund event and no order, however often it arrives.
   - A second "paid" message with a different provider payment ID records an invalid-payment event instead of a second order.
   - Xendit's behaviour is unchanged: the step moved out of the Xendit view as it was, and the Xendit tests give the same result before and after.
-- Evidence: EPH tests in `tests/callbacks` (10 passed). SMOP backend: `make pytest ARGS="saleor/tests/payment/test_paid_notifications.py"` (6 passed); the Xendit tests `test_xendit_webhooks.py`, `test_xendit_notifications.py`, `test_xendit_notification_checks.py` and `test_xendit_v3.py` give 182 passed before and after the move.
+- Shown: the SMOP backend's endpoint for EPH's callbacks, proven by tests that send signed callbacks to it:
+  - A "succeeded" callback creates one order, with the SMOP reference as the transaction reference and EPH's payment ID, approval code, paid time, card brand and last digits on the payment. One test runs the real order step, so these details are shown to survive order creation.
+  - A repeated callback creates no second order. If order creation fails, the endpoint replies `500`, EPH retries, and the retry creates one order.
+  - A paid callback for an abandoned attempt, or a late payment EPH reports after giving up on it, records a Treasury refund event and no order, with a `MAYA-ALERT` log. A failed, expired or cancelled callback records why no order was made.
+  - A second paid callback with a different EPH payment ID records an invalid-payment event and logs `MAYA-ALERT`.
+  - A callback for an unknown reference, or for a payment that isn't a Maya payment, is acknowledged and ignored with an error log, so EPH stops retrying it.
+  - A payment started before Maya is switched off still gets its order: the endpoint never reads the routing switch.
+- Evidence: EPH tests in `tests/callbacks` (10 passed). SMOP backend: `make pytest ARGS="saleor/tests/payment/test_paid_notifications.py"` (6 passed); the Xendit tests `test_xendit_webhooks.py`, `test_xendit_notifications.py`, `test_xendit_notification_checks.py` and `test_xendit_v3.py` give 182 passed before and after the move. Callback endpoint: `test_maya_callbacks.py`, `test_eph_callback_view.py` and `test_maya_card_copy.py` (94 passed); with the earlier SMOP backend tests, 345 passed.
 - Findings:
   - The first delivery attempt runs only after the status change is committed. Sending inside the transaction would tell the SMOP backend about a change that isn't saved yet, while holding the payment's lock during the HTTP call.
   - In the POC, a Maya payment records the same "charge started" event type as Xendit, because the shared step moved unchanged. Reports that count that event by name will see Maya payments under it.
+  - A detail too long for its payment column (for example an approval code over 20 characters) is stored empty with an alert, so a paid shopper still gets an order. A signed callback that isn't readable, or a payment without a reference or EPH payment ID, gets `400`, so EPH retries it and then raises its own alert.
+  - The endpoint doesn't compare the paid amount with the payment's total. EPH creates the payment from that total, so the POC relies on EPH's own check.
 - Open items:
   - Status changes from Maya's answer, the shopper's return and the requery.
   - Retries with backoff for callbacks that failed their first attempt.
-  - The SMOP backend's endpoint for EPH's callbacks, which uses the shared step.
   - The end-to-end flow: Maya, then EPH, then the SMOP backend creating the order once.
 
 ### AC5: Errors, limits and sandbox gaps
@@ -209,11 +222,18 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 - 3DS and CVC on repeat saved-card payments: decided to keep both off if Maya allows it. The sandbox behaviour is recorded in the demo; Maya confirms SM's own account. CVC re-entry would pass the CVC through our servers (Solution Design, Section 11).
 
 **Results**
-- Status: Not started
-- Shown:
-- Evidence:
+- Status: In progress
+- Shown: the SMOP backend's display copy of saved cards, proven by tests that send signed `card.saved` callbacks:
+  - Each card EPH reports saved is copied into the SMOP backend's existing saved-card table: masked number, brand, expiry when Maya gives one, and EPH's card ID, marked as a Maya card. No database change was needed.
+  - The same callback twice leaves one copy. A newer card with the same masked number and brand replaces the older copy for that shopper. Xendit cards, other shoppers' cards and other Maya cards are never touched.
+  - A callback for an unknown shopper is acknowledged and logged, and a failed save writes nothing.
+- Evidence: SMOP backend `make pytest ARGS="saleor/tests/payment/test_maya_card_copy.py"` (21 passed).
 - Findings:
+  - "Newest" means the last `card.saved` callback to arrive. If EPH retries an older card's callback after a newer one has landed, the older copy comes back and the newer one is dropped from the app, while both stay saved at EPH. No money is at risk; comparing the callback's time before replacing a copy would close it.
+  - A replaced copy's card stays saved at EPH. The shopper no longer sees it in the app, so they can't remove it there.
 - Open items:
+  - Saving a card, paying and saving, paying with a saved card, and removing a card, in EPH and the SMOP backend.
+  - The saved card list showing Maya cards only to shoppers on Maya.
 
 ### AC10: SMOP payment data and MBOS
 
