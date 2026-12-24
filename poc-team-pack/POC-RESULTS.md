@@ -20,7 +20,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 | AC6 | Recommended approach, changes, dependencies, security | In progress | AC6 Results: the data model is built with one added rule, and one change was added to the SMOP backend's change list during the build |
 | AC7 | Integration requirements per method | In progress | AC7 Results: what the card and Maya Wallet checkouts send to EPH and how each reply is handled, proven by tests. QR Ph still to come |
 | AC8 | Refund and void | Not started | |
-| AC9 | Saved cards and wallet linking | In progress | AC9 Results: the SMOP backend keeps a display copy of each card EPH reports saved, proven by tests, and saved-card tokens are limited to the shopper's own cards. Saving, paying with and removing cards through EPH still to come |
+| AC9 | Saved cards and wallet linking | In progress | AC9 Results: the SMOP backend keeps a display copy of each card EPH reports saved, lists and removes saved Maya cards, and starts saving a card without paying, proven by tests; saved-card tokens are limited to the shopper's own cards. The end-to-end run against EPH still to come |
 | AC10 | SMOP payment data and MBOS | Not started | |
 | AC11 | Authorize now, capture later (cards) | Not started | |
 | AC12 | Maya environments | Not started | |
@@ -252,7 +252,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
 
 **What to show or discuss**
 - Shown in the sandbox: save a card only (Maya's ₱10 verification, cancelled the same day), pay and save, pay with a saved card, and remove a card. The demo uses a test page; the SMOne app team builds the real screens.
-- The saved card list shows Xendit and Maya cards together for shoppers on Maya, and only Xendit cards for everyone else.
+- The saved card list shows only Maya cards for shoppers on Maya for cards, and only Xendit cards for everyone else. A shopper moved back to Xendit sees their Xendit cards again.
 - Cards saved with Xendit are not moved: shoppers add them again.
 - Wallet linking: assessment only.
 - 3DS and CVC on repeat saved-card payments: decided to keep both off if Maya allows it. The sandbox behaviour is recorded in the demo; Maya confirms SM's own account. CVC re-entry would pass the CVC through our servers (Solution Design, Section 11).
@@ -268,15 +268,24 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - On the Xendit path, a saved-card token must belong to the checkout's user, and Maya copies are excluded. On the Maya path, only the checkout user's Maya copies are accepted; a Xendit card, another shopper's Maya card, or a checkout with no user is refused with the failed page.
   - Paying with a saved card sends only that card's ID and the shopper's `customer_ref` to EPH (details under AC2).
 - Evidence: `test_saved_card_tokens.py` (8 passed) and `test_maya_card_checkout.py` (26 passed).
+- Shown: the saved card list, removing a card and saving a card without paying, in the SMOP backend, proven by tests against a mocked EPH:
+  - The existing card list (`creditCards`) shows a shopper on Maya for cards only their own Maya cards, including cards saved without paying. Everyone else sees exactly the Xendit cards they saw before. A shopper moved back sees their Xendit cards; moved to Maya again, their Maya cards return.
+  - The existing remove call (`deleteCreditCard`) removes a Maya card at EPH first, then deletes the copy, also after the shopper has left Maya. If EPH is down or refuses, the copy stays and the app gets an error. If EPH no longer has the card, the copy is deleted. Another shopper's card is refused without calling EPH, and Xendit cards are removed as before.
+  - A new call, `saveMayaCard(cardToken)`, saves a card without paying: it sends the card token, the shopper's `customer_ref` and the card landing URL to EPH, and returns Maya's verification page and EPH's card ID. Only shoppers on Maya for cards may use it. It writes no copy: the copy comes only from EPH's `card.saved` callback. The card token is never logged.
+  - The card landing URL (`/api/payments/eph-card-landing`) returns the `status` EPH adds (`verified`, `failed`, `expired` or `pending`), and `unknown` for anything else.
+- Evidence: SMOP backend `make pytest ARGS="saleor/tests/graphql/account/test_maya_credit_cards.py saleor/tests/graphql/account/test_save_maya_card.py saleor/tests/payment/test_maya_card_landing.py"` (25 passed).
 - Findings:
   - "Newest" means the last `card.saved` callback to arrive. If EPH retries an older card's callback after a newer one has landed, the older copy comes back and the newer one is dropped from the app, while both stay saved at EPH. No money is at risk; comparing the callback's time before replacing a copy would close it.
   - A replaced copy's card stays saved at EPH. The shopper no longer sees it in the app, so they can't remove it there.
   - Before this change, both Xendit token checks accepted another shopper's saved Xendit token. They now reject it. This is a behaviour change on the Xendit path, found while building the Maya branch.
   - The Maya Wallet branch ignores `save_payment_method=true` and logs it, so a wallet payment never starts account linking. Wallet linking stays an assessment only.
   - Follow-ups on existing code, not changed: `ChargeView.post` (`views/xendit.py`) takes a POSTed Xendit token with no ownership check, and `delete_payment_method` deletes a saved-card row by token alone.
+  - A shopper on Maya for cards doesn't see their Xendit cards. Their card payments go through EPH, which can't charge a Xendit card, so a listed Xendit card could never be used. The Xendit cards stay saved and return if the shopper is moved back.
+  - Removing a card works after the shopper has left Maya, but the list no longer shows Maya cards then, so the app can't offer it. The cards stay saved at EPH and return when the shopper is moved to Maya again.
+  - EPH refusing a save because of our own setup (the landing URL not allowed, or a bad API key) is reported to the app as "try again later" with a `MAYA-ALERT` log, not as a refused card.
+  - Two quick taps on "save" start two saves at EPH and two ₱10 verifications at Maya; EPH's card endpoint has no idempotency. The app should disable the button while a save is running.
 - Open items:
-  - Saving a card, paying and saving, paying with a saved card, and removing a card, in EPH and the SMOP backend. The SMOP backend's pay-and-save and saved-card requests are built (AC2); the end-to-end run against EPH is still to come.
-  - The saved card list showing Maya cards only to shoppers on Maya.
+  - Saving a card, paying and saving, paying with a saved card, and removing a card, end to end against EPH. The SMOP backend's side of each is built and tested against a mocked EPH; EPH's card endpoints are still to come.
 
 ### AC10: SMOP payment data and MBOS
 

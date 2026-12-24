@@ -161,6 +161,13 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - The branch requires `channel_code=PAYMAYA`; any other channel goes to the failed page. `save_payment_method=true` is ignored and logged.
 - `ChargeView.post` (`xendit/charge`) refuses a Maya payment with `400`, status `FAILED` and error code `SMOP_UNHANDLED_ACTION`. `SubsequentChargeView.get` (`xendit-subsequent-charge`) redirects to its failed URL before writing any event. Both refuse before any Xendit call.
 
+**Task 17 (Kazuya):** in `saleor/payment/gateways/maya/cards.py`, `saleor/graphql/account/mutations/maya_cards.py` and `saleor/payment/views/maya.py`:
+- `creditCards`: a shopper on Maya for cards (`is_maya_card_user`) gets only their `merchant_code_type="MAYA"` copies; everyone else gets the Xendit cards as before.
+- `deleteCreditCard(tokenId)`: the shopper's Maya copy is removed with EPH `DELETE /v1/customers/{user.pk}/cards/{tokenId}` first, then deleted. EPH `404` (`not_found` or `saved_card_not_found`) also deletes it; any other `EphRejected` or `EphUnavailable` → `GRAPHQL_ERROR` on `token`, copy kept. Works whether or not the shopper is still on Maya.
+- `saveMayaCard(cardToken) -> {redirectUrl, cardId}`: only for a logged-in shopper on Maya for cards (otherwise a permission error, no EPH call). Sends EPH `POST /v1/customers/{user.pk}/cards` with `card_token` and `return_url` = `APP_BASE_URL + "/api/payments/eph-card-landing"`. Errors on `cardToken`: empty → `REQUIRED`; `EphRejected` → `INVALID`, except `return_url_not_allowed` and `unauthorized` → `GRAPHQL_ERROR` with `MAYA-ALERT`; `EphUnavailable`, or a reply without a card `id` or without an `https://` `redirect_url` → `GRAPHQL_ERROR` (the reply case logs `MAYA-ALERT`). Writes no copy.
+- `GET /api/payments/eph-card-landing?status=…` → `200 {"status": …}`: `verified`, `failed`, `expired` or `pending`, else `unknown`. No login.
+- `LOG_TAG = "MAYA-CARDS"`; logs carry the user's pk and EPH's card ID only, never the card token.
+
 **What omi-backend does with EPH's create reply** (Task 16 cards, Task 18 wallet):
 
 | EPH reply | omi-backend sends the shopper to |
