@@ -115,7 +115,7 @@ There are four paths to the same result. Whichever arrives first wins; the other
    - Lambda can't keep working after replying, so a failed callback is left to the outbox.
 2. **(B) Return page.**
    - Maya redirects the shopper to the service's `/return`.
-   - The service asks Maya for the status, saves it the same way, and tries the callback.
+   - The service asks Maya for the status, saves it the same way, and tries the callback. If Maya doesn't answer, it uses the status it already has, so a payment that is already final isn't shown as pending.
    - It then redirects the shopper to omi-backend's signed check-order URL with `status` added.
    - On success or `pending`, check-order waits for the order (3 checks, 5 seconds apart, as today) and then shows the completed page. On `failed`, `expired` or `cancelled`, it goes straight to `completed?status=failed`.
    - The `status` parameter only picks the page; only the signed callback creates an order.
