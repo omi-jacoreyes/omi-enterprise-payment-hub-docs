@@ -10,7 +10,7 @@ Hard rule: never `TransactionTestCase` or `django_db(transaction=True)`, in omi-
 
 Other rules:
 - Generate every key and secret at runtime: `monkeypatch.setenv("EPH_MAYA_LOCAL_VAULT_SECRET_KEY", secrets.token_hex(16))`, RSA keys with `cryptography`, Django users with `password=make_password(None)`. `make test` never loads `.env`.
-- Mock Maya with `responses` and the fixtures in `tests/fixtures/maya/`. A test that must prove "Maya was not called" registers no Maya routes and asserts `len(responses.calls) == 0`: an unregistered call raises `ConnectionError`, which `MayaHttp` turns into `ProviderTimeout`, so code that catches it would pass without the count. Count `responses.calls` for "one Maya call" too.
+- Mock Maya with `responses` and the recorded fixtures. A test that must prove "Maya was not called" registers no Maya routes and asserts `len(responses.calls) == 0`: an unregistered call raises `ConnectionError`, which `MayaHttp` turns into `ProviderTimeout`, so code that catches it would pass without the count. Count `responses.calls` for "one Maya call" too.
 - Check alerts with `caplog` (`EPH-ALERT …`, `MAYA-ALERT …`).
 - Time: pass `now` in; don't patch the clock.
 - **Where EPH tests go:** `tests/<module>/`, HTTP endpoints in `tests/api/`, and tests that span modules at the `tests/` root. Every test folder has an `__init__.py`. Factories are in `tests/factories.py` (Task 2).
@@ -29,9 +29,7 @@ Other rules:
 ## 3. Fixtures and sandbox
 
 **Fixtures** in the EPH repo's `tests/fixtures/maya/`: response **bodies only, never headers**, recorded by a human from sandbox runs.
-- **The six Task 4 fixtures are recorded from the sandbox:** `vault_create_payment.json`, `vault_payment_success.json`, `vault_payment_failed.json`, `payment_rrn_list.json`, `payment_rrn_not_found.json` (a lookup that finds nothing) and `vault_token_reused_error.json`. Card tokens are replaced with `sample-payment-token`, and the first six card digits with `XXXXXX`. Do the same after a new recording. Tests read expected values from the file, so a failure after a new recording means Maya changed its reply.
-- Load one with `maya_reply("<name>")` from `tests/maya_replies.py`.
-- Jaco: `vault_create_payment.json`, `vault_payment_success.json`, `vault_payment_failed.json` (wrong 3DS password), `payment_rrn_list.json`, `payment_rrn_not_found.json`, `customer_create.json`, `card_link.json`, `card_verified.json`, `card_preverification.json`, `customer_card_payment_success_no3ds.json`, `webhook_payment_success.json` (Maya's documented sample), `vault_token_reused_error.json`. A just-created payment appeared in `GET /payment-rrns/{rrn}` on the first try, under 0.4 seconds after the create reply (two payments).
+- Jaco: `vault_create_payment.json`, `vault_payment_success.json`, `vault_payment_failed.json` (wrong 3DS password), `payment_rrn_list.json`, `customer_create.json`, `card_link.json`, `card_verified.json`, `card_preverification.json`, `customer_card_payment_success_no3ds.json`, `webhook_payment_success.json` (Maya's documented sample), `vault_token_reused_error.json`. Jaco also records how soon a just-created payment appears in `GET /payment-rrns/{rrn}`.
 - Kazuya: `pwm_create.json`, `pwm_payment_success.json`, `pwm_payment_failed.json`.
 - Before committing a fixture, check it has no buyer details you wouldn't want in the repo. Sandbox test data only.
 
@@ -47,7 +45,7 @@ Other rules:
 
 Run during the Task 20 run-through and record results in the ticket:
 - **Status lookup:** pay a card, but stop EPH before Maya redirects back. Restart EPH, wait more than 5 minutes, let `eph_run_scheduled` run, and confirm exactly one order.
-- **Reused card token:** recorded. After the first payment is paid, Maya answers `400 PY0007`. While it is still unpaid, Maya accepts the token again and creates a second payment.
+- **Reused card token:** create twice with the same `paymentTokenId`; record Maya's error and EPH's mapping.
 - **Expired 3DS:** leave a 3DS page open until it expires; record the status Maya returns, or "sandbox can't".
 - **Saved card, second payment:** record whether the sandbox asked for 3DS or CVC. For SM's own account, both stay off if Maya allows it (Solution Design, Section 11).
 - **Rate limits** are not tested on shared public keys; they go on paper under AC5 as a question for Maya.
