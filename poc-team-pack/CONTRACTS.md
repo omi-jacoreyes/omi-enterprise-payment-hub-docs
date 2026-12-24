@@ -17,7 +17,7 @@ Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https:/
 **Shared files, one owner per part:**
 - `eph/providers/maya/provider.py`: `create` dispatches by method to `_create_card` (Task 4), `_create_saved_card` (Task 10) and `_create_wallet` (Task 12). Key choice (Vault or Pay with Maya) lives in `get_status` / `find_by_reference`.
 - `saleor/payment/gateways/maya/checkout.py`: one function per task: `return_url_for` (Task 13), `start_card_payment` (Task 16), `start_wallet_payment` (Task 18).
-- `saleor/payment/views/xendit.py`: Task 14 moves the shared order step out; Task 16 adds the Maya-token filter at the token check; Task 18 adds the wallet branch in `CheckoutView.get`. Keep each change small and rebase before merging.
+- `saleor/payment/views/xendit.py`: Task 14 moves the shared order step out; Task 16 adds the Maya-token filter at the token check; Task 18 adds the wallet branch in `CheckoutView.get` and also guards `ChargeView` and `SubsequentChargeView` (they refuse a Maya payment). Keep each change small and rebase before merging.
 
 ## 2. API rules (EPH REST, TS Section 2)
 
@@ -151,22 +151,32 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - Failed-page codes: neither or both card params, or `save_card` without a checkout user → `SMOP_MISSING_OR_INVALID_PARAMETER`; a saved card that isn't the shopper's Maya copy → `SMOP_INVALID_XENDIT_TOKEN`; a nonzero third decimal → `SMOP_INVALID_XENDIT_AMOUNT`; `EphRejected` → `SMOP_SERVER_ERROR`; EPH `failed`, `expired` or `cancelled` → `SMOP_NO_ORDER_CREATED`.
 - A `redirect_url` is followed only if it is a string starting with `https://`; otherwise the loader plus a `MAYA-ALERT` log.
 - `CheckoutView` treats every Maya payment as a card: checkout can't tell a card from a wallet payment, because no channel is stored at create. The wallet goes through `xendit-checkout` (Task 18).
+- `start_card_payment` and `start_wallet_payment` share one request builder and one `https` check (a refactor in Task 18 that changed no behaviour).
 - The Xendit token checks in `views/main.py` and `views/xendit.py` filter on the checkout user and exclude Maya copies.
+
+**Task 18 (Kazuya):** in `saleor/payment/gateways/maya/checkout.py` and `saleor/payment/views/xendit.py`:
+- `start_wallet_payment(payment) -> str` returns the URL to send the shopper to. It sends EPH `POST /v1/payments` with `reference` = `smop_trans_id`, the two-place amount, `PHP`, method `maya_wallet`, `return_url` = `return_url_for(payment)` and `metadata` `{"payment_id": payment.pk}`; no card fields.
+- `WALLET_LOG_TAG = "MAYA-WALLET-CHECKOUT"`; logs carry IDs only. `WALLET_FAILED_URL` is the failed page, `/api/payments/completed?status=failed`.
+- `CheckoutView.get` (`xendit-checkout`) takes the wallet branch for a Maya payment after `verify_payment_request` and `checkout_started_event` (recorded by the view only) and before the Xendit customer check, so no Xendit customer ID is needed and no Xendit call is made.
+- The branch requires `channel_code=PAYMAYA`; any other channel goes to the failed page. `save_payment_method=true` is ignored and logged.
+- `ChargeView.post` (`xendit/charge`) refuses a Maya payment with `400`, status `FAILED` and error code `SMOP_UNHANDLED_ACTION`. `SubsequentChargeView.get` (`xendit-subsequent-charge`) redirects to its failed URL before writing any event. Both refuse before any Xendit call.
 
 **What omi-backend does with EPH's create reply** (Task 16 cards, Task 18 wallet):
 
 | EPH reply | omi-backend sends the shopper to |
 |---|---|
 | `redirect_url` set | that URL (Maya's 3DS or wallet page) |
-| `succeeded`, no `redirect_url` (saved card, path D) | the check-order loader |
+| `succeeded`, no `redirect_url` (saved card, path D; or a wallet reply without a usable redirect) | the check-order loader |
 | `pending`, no `redirect_url`, or `EphUnavailable` (cards) | the check-order loader (the result is unknown; EPH finishes it) |
 | `failed`, `expired` or `cancelled`, no `redirect_url` (cards) | the failed page |
 | no `redirect_url` and an unknown or missing `status`, or a `redirect_url` that doesn't start with `https://` (cards) | the check-order loader, plus a `MAYA-ALERT` log |
-| `failed`, `EphRejected`, a total with a nonzero third decimal, or `EphUnavailable` on a wallet payment (the shopper never reached Maya's page, so nothing was paid) | the failed page |
+| wallet: `EphUnavailable`, `EphRejected`, `failed`, `expired`, `cancelled`, `pending` with no `redirect_url`, or a total with a nonzero third decimal (no EPH call). The shopper never reached Maya's page, so nothing was paid | the failed page |
+| wallet: a `redirect_url` that doesn't start with `https://` on any status but `succeeded`, or an unknown or missing `status` | the failed page, plus a `MAYA-ALERT` log |
+| wallet: `succeeded` with a `redirect_url` that doesn't start with `https://` | the check-order loader, plus a `MAYA-ALERT` log |
 
 check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded`, any other value or no `status` (every Xendit return) → the loader, as today.
 
-**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4. `MAYA_ENABLED_CHANNELS` is the only switch for Maya (the ewallet plugin's PayMaya toggle doesn't apply to routed shoppers); keep `PAYMAYA` out of it on shared environments until Task 18 lands. `CARDS` can be added once Task 16 is deployed: before it, `CheckoutView` sent every Maya payment to the failed page.
+**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4. `MAYA_ENABLED_CHANNELS` is the only switch for Maya (the ewallet plugin's PayMaya toggle doesn't apply to routed shoppers); `PAYMAYA` can go into it on a shared environment once Task 18 is merged and deployed and the live local run (success account, insufficient-balance account) has passed. `CARDS` can be added once Task 16 is deployed: before it, `CheckoutView` sent every Maya payment to the failed page.
 
 ## 7. Known staging work from the new gateway ID (not in the POC)
 
