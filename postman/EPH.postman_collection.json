@@ -108,6 +108,28 @@
             "description": "The payment object for this business unit's reference."
           },
           "response": []
+        },
+        {
+          "name": "Shopper return from Maya",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{eph_base_url}}/return/{{payment_id}}",
+              "host": [
+                "{{eph_base_url}}"
+              ],
+              "path": [
+                "return",
+                "{{payment_id}}"
+              ]
+            },
+            "description": "Public route Maya sends the shopper to after the 3DS page. EPH asks Maya for the status, applies it, then replies 302 to the payment's return_url with status appended (pending while Maya still waits for 3DS, or on a Maya timeout or error). Turn off Settings > Automatically follow redirects to see the Location header."
+          },
+          "response": []
         }
       ]
     }

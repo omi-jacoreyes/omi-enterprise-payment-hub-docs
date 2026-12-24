@@ -108,7 +108,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 | Endpoint | Purpose |
 |---|---|
 | `POST /webhooks/maya/{merchant_account_code}` | Maya webhooks for that merchant account. |
-| `GET /return/{payment_id}` | Where Maya sends the shopper back. The service asks Maya for the status, then redirects to the business unit's `return_url` with `status` added. |
+| `GET /return/{payment_id}` | Where Maya sends the shopper back. The service asks Maya for the status, then redirects to the business unit's `return_url` with `status` added. If Maya can't answer, `status` is the payment's stored status. |
 | `GET /return/cards/{card_id}` | Where Maya sends the shopper back after saving a card. The service reads the card's state from Maya, sends `card.saved` or `card.save_failed`, then redirects to the `return_url` given when saving, with `status` added. |
 
 **EPH → business unit (callback)**
@@ -189,9 +189,9 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 |---|---|---|
 | `pending` | `succeeded`, `failed`, `cancelled` | Maya's webhook, return page or requery |
 | `pending` | `expired` | Only when Maya's status API says so, never from our own clock |
-| `expired` | `succeeded` | Maya's status API confirms a late payment. Sends `payment.succeeded_late` and raises an alert |
+| `expired`, `failed`, `cancelled` | `succeeded` | Maya confirms money was taken after EPH called the payment final. Sends `payment.succeeded_late` and raises an alert |
 
-Any other change is logged in `payment_event` and ignored. For omi-backend, `charge_status` (fully or partly refunded) comes from comparing `refunded_amount` with the amount paid.
+A Maya record whose reference, amount or currency differs from the payment, or is missing, is never applied; it is logged in `payment_event` with an alert. The same status again is not a change and writes nothing. When the payment already has a Maya payment ID, a failure, expiry or cancellation of another Maya payment with the same reference is logged and ignored; a success of it is applied. Any other change is logged in `payment_event` and ignored. A Maya status with no meaning here (for example voided, refunded, or still waiting for 3DS) is logged in `payment_event` with Maya's raw status and changes nothing. For omi-backend, `charge_status` (fully or partly refunded) comes from comparing `refunded_amount` with the amount paid.
 
 ## 4. Changes in omi-backend
 
