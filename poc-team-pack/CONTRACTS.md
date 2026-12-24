@@ -144,6 +144,15 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `MAYA_CARD_MARKER = "MAYA"` (the `merchant_code_type` of a Maya copy; Tasks 16 and 17 import it from here), `MAYA_ALERT_TAG`, `LOG_TAG = "MAYA-EPH-CALLBACK"`.
 - `EphCallbackView` in `saleor/payment/views/maya.py`, at `eph-callback`. Logs carry IDs only, never the body, the signature or a card number.
 
+**Task 16 (Kazuya), used by Tasks 17 and 18:** in `saleor/payment/gateways/maya/checkout.py`:
+- `start_card_payment(payment, *, card_token, saved_card_id, save_card) -> CardPaymentStart`; `CardPaymentStart` is a frozen dataclass with `next_url` and `failed_status_code` (exactly one is set).
+- `LOG_TAG = "MAYA-CARD-CHECKOUT"`. Logs carry IDs only, never the card token.
+- `POST /api/payments/checkout` params for a Maya payment: `card_token` (a new card), `save_card` (`"true"` saves it) and `token_id` (a saved card's ID). Exactly one of `card_token` and `token_id`. The saved card must be the checkout user's Maya copy. `customer_ref=str(user.pk)` is sent only with `save_card` or a saved card.
+- Failed-page codes: neither or both card params, or `save_card` without a checkout user → `SMOP_MISSING_OR_INVALID_PARAMETER`; a saved card that isn't the shopper's Maya copy → `SMOP_INVALID_XENDIT_TOKEN`; a nonzero third decimal → `SMOP_INVALID_XENDIT_AMOUNT`; `EphRejected` → `SMOP_SERVER_ERROR`; EPH `failed`, `expired` or `cancelled` → `SMOP_NO_ORDER_CREATED`.
+- A `redirect_url` is followed only if it is a string starting with `https://`; otherwise the loader plus a `MAYA-ALERT` log.
+- `CheckoutView` treats every Maya payment as a card: checkout can't tell a card from a wallet payment, because no channel is stored at create. The wallet goes through `xendit-checkout` (Task 18).
+- The Xendit token checks in `views/main.py` and `views/xendit.py` filter on the checkout user and exclude Maya copies.
+
 **What omi-backend does with EPH's create reply** (Task 16 cards, Task 18 wallet):
 
 | EPH reply | omi-backend sends the shopper to |
@@ -151,11 +160,13 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 | `redirect_url` set | that URL (Maya's 3DS or wallet page) |
 | `succeeded`, no `redirect_url` (saved card, path D) | the check-order loader |
 | `pending`, no `redirect_url`, or `EphUnavailable` (cards) | the check-order loader (the result is unknown; EPH finishes it) |
+| `failed`, `expired` or `cancelled`, no `redirect_url` (cards) | the failed page |
+| no `redirect_url` and an unknown or missing `status`, or a `redirect_url` that doesn't start with `https://` (cards) | the check-order loader, plus a `MAYA-ALERT` log |
 | `failed`, `EphRejected`, a total with a nonzero third decimal, or `EphUnavailable` on a wallet payment (the shopper never reached Maya's page, so nothing was paid) | the failed page |
 
-check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded` or no `status` (every Xendit return) → the loader, as today.
+check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded`, any other value or no `status` (every Xendit return) → the loader, as today.
 
-**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4. `MAYA_ENABLED_CHANNELS` is the only switch for Maya (the ewallet plugin's PayMaya toggle doesn't apply to routed shoppers); keep `PAYMAYA` out of it on shared environments until Task 18 lands.
+**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4. `MAYA_ENABLED_CHANNELS` is the only switch for Maya (the ewallet plugin's PayMaya toggle doesn't apply to routed shoppers); keep `PAYMAYA` out of it on shared environments until Task 18 lands. `CARDS` can be added once Task 16 is deployed: before it, `CheckoutView` sent every Maya payment to the failed page.
 
 ## 7. Known staging work from the new gateway ID (not in the POC)
 

@@ -210,7 +210,7 @@ Any other change is logged in `payment_event` and ignored. For omi-backend, `cha
 | Maya channel codes in `channel_code` choices | Migration, on a `migration/` branch first |
 | Thin HTTP client for EPH | New small module in `saleor/payment` |
 | Callback endpoint: payment events with the Solution Design, Section 5.2 branch order, card events write the display copy | New view, using `perform_complete_checkout`; route name avoids `checkout`, `completed` and `xendit` (the URL patterns are unanchored) |
-| check-order sends any non-success status straight to the failed page | Existing check-order view, small change |
+| check-order sends a `failed`, `expired` or `cancelled` return straight to the failed page; `pending`, `succeeded` and returns with no status still show the loader | Existing check-order view, small change |
 | Requery of pending Maya payments through the status API | New task following the GCash `query_order_task` pattern |
 | Refunds (staging dependency, not POC) | Maya branch in `treasury-refund` and `treasury-refund-status`; Maya branch for order cancellation (`order/actions.py`) |
 
