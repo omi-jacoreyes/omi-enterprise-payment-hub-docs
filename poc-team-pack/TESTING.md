@@ -47,7 +47,7 @@ Other rules:
 
 Run during the Task 20 run-through and record results in the ticket:
 - **Status lookup:** pay a card, but stop EPH before Maya redirects back. Restart EPH, wait more than 5 minutes, let `eph_run_scheduled` run, and confirm exactly one order.
-- **Reused card token:** recorded. After the first payment is paid, Maya answers `400 PY0007`. While it is still unpaid, Maya accepts the token again and creates a second payment.
+- **Reused card token:** recorded. Once the first payment has failed or been paid, Maya answers `400 PY0007`. While the first payment still waits on 3DS, Maya accepts the token again and creates a second payment with its own 3DS page. After that second payment was paid, the right 3DS password on the first left it at `AUTHENTICATING`, unpaid: one token did not pay twice. The token is not the double-charge guard; the lookup by reference before a second create is (`POC-RESULTS.md` AC5).
 - **Expired 3DS:** leave a 3DS page open until it expires; record the status Maya returns, or "sandbox can't".
 - **Saved card, second payment:** record whether the sandbox asked for 3DS or CVC. For SM's own account, both stay off if Maya allows it (Solution Design, Section 11).
 - **Rate limits** are not tested on shared public keys; they go on paper under AC5 as a question for Maya.
