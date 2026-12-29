@@ -9,7 +9,7 @@ What each task depends on and what it must deliver. If you need to change a name
 | `omi-enterprise-payment-hub` (EPH) | `feature/PRDV-24238` | Jaco | Task 1: clone [sm-omi/omi-enterprise-payment-hub](https://github.com/sm-omi/omi-enterprise-payment-hub) (empty), one empty initial commit on `main`, then the feature branch. Migrations live on the feature branch (the new repo has no `migrations` branch). |
 | `omi-enterprise-payment-hub` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 4 (client part); rebase on Tasks 6 and 7 before wiring Task 12. PR into `feature/PRDV-24238`, reviewed by Jaco. |
 | `omi-enterprise-payment-hub` | `feature/PRDV-24238-safety-nets` | Kazuya | From `feature/PRDV-24238` after the demo slice, for Tasks 8, 9 and 5b. PR into `feature/PRDV-24238`, reviewed by Jaco. |
-| `omi-backend` | `feature/PRDV-24238` from `main` | Kazuya (Tasks 13 to 16) | Jaco reviews and pulls it for integration on Jan 6. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
+| `omi-backend` | `feature/PRDV-24238` from `main` | Kazuya (Tasks 13 to 16) | Jaco reviews and pulls it for integration on Jan 6. Its PR targets `main`, but it is not merged until the MVP release: omi-backend's `main` ships to prod. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
 | `omi-backend` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 16, for Tasks 18 and 17; merged back after Jaco's review. |
 
 Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https://github.com/sm-omi/omi-enterprise-payment-hub), docs at [omi-jacoreyes/omi-enterprise-payment-hub-docs](https://github.com/omi-jacoreyes/omi-enterprise-payment-hub-docs) (Jaco adds Kazuya as a collaborator). Each dev pushes their own branches; Claude never pushes. A task branch reaches the shared feature branch through a PR the other dev reviews, merged without squashing. omi-backend is the shared production repo: Kazuya pushes its branches on Jaco's go-ahead.
@@ -162,7 +162,8 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 | `redirect_url` set | that URL (Maya's 3DS or wallet page) |
 | `succeeded`, no `redirect_url` (saved card, path D) | the check-order loader |
 | `pending`, no `redirect_url`, or `EphUnavailable` (cards) | the check-order loader (the result is unknown; EPH finishes it) |
-| `failed`, `EphRejected`, a total with a nonzero third decimal, or `EphUnavailable` on a wallet payment (the shopper never reached Maya's page, so nothing was paid) | the failed page |
+| `EphRejected` with code `idempotency_conflict` (409: a payment with this reference already exists, so the first attempt may still be paid) | look it up with `get_payment_by_reference` and route by its status with this table; if the lookup fails, the check-order loader |
+| `failed`, any other `EphRejected`, a total with a nonzero third decimal, or `EphUnavailable` on a wallet payment (the shopper never reached Maya's page, so nothing was paid) | the failed page |
 
 check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded` or no `status` (every Xendit return) → the loader, as today.
 
