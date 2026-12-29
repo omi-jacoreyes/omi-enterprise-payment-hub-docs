@@ -38,7 +38,7 @@
                 "payments"
               ]
             },
-            "description": "201 for a new payment, 200 for a repeat with the same body, 409 idempotency_conflict for a different body with the same reference. Open redirect_url for Maya's 3DS page. A Maya rejection returns 201 with status failed; a Maya timeout returns 201 pending with redirect_url null.",
+            "description": "201 for a new payment, 200 for a repeat with the same body, 409 idempotency_conflict for a different body with the same reference. Open redirect_url for Maya's 3DS page; it is set only while status is pending, and null otherwise, also on a repeat. A Maya rejection returns 201 with status failed; a Maya timeout returns 201 pending with redirect_url null.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"reference\": \"{{payment_reference}}\",\n  \"amount\": \"1500.50\",\n  \"currency\": \"PHP\",\n  \"method\": \"card\",\n  \"return_url\": \"{{return_url}}\",\n  \"metadata\": {},\n  \"card_token\": \"{{maya_card_token}}\"\n}",
