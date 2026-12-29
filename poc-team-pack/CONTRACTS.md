@@ -7,7 +7,7 @@ What each task depends on and what it must deliver. If you need to change a name
 | Repo | Branch | Who | Notes |
 |---|---|---|---|
 | `omi-enterprise-payment-hub` (EPH) | `feature/PRDV-24238` | Jaco | Task 1: clone [sm-omi/omi-enterprise-payment-hub](https://github.com/sm-omi/omi-enterprise-payment-hub) (empty), one empty initial commit on `main`, then the feature branch. Migrations live on the feature branch (the new repo has no `migrations` branch). |
-| `omi-enterprise-payment-hub` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 4 (client part); rebase on Tasks 6 and 7 before wiring Task 12. PR into `feature/PRDV-24238`, reviewed by Jaco. |
+| `omi-enterprise-payment-hub` | `feature/PRDV-24238-task-12` | Kazuya | From `main`, which has Tasks 6 and 7, for Task 12. PR into `main`, reviewed by Jaco. |
 | `omi-enterprise-payment-hub` | `feature/PRDV-24238-safety-nets` | Kazuya | From `feature/PRDV-24238` after the demo slice, for Tasks 8, 9 and 5b. PR into `feature/PRDV-24238`, reviewed by Jaco. |
 | `omi-backend` | `feature/PRDV-24238` from `main` | Kazuya (Tasks 13 to 16) | Jaco reviews and pulls it for integration on Jan 6. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
 | `omi-backend` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 16, for Tasks 18 and 17; merged back after Jaco's review. |
@@ -23,6 +23,8 @@ Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https:/
 | 3 | Task 4 | Merged. Its fixtures are recorded from the sandbox. Kazuya branches `feature/PRDV-24238-maya-wallet` once it is pushed |
 | 4 | Task 6, stacked on PR 3 | Merged |
 | 5 | Task 7, stacked on PR 4 | Merged |
+| 11 | Reverts the Task 12 create commit, pushed to `main` without a PR | Merged |
+| 12 | Task 12, the Maya Wallet create | Merged |
 | Later | Tasks 8, 9 and 5b (from `safety-nets`), 10, 11, 22, 23 and 24, one PR per task as each lands | By Jan 22 |
 
 **Shared files, one owner per part:**
@@ -115,6 +117,7 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `verify_webhook` returns `None` only when verification fails. A verified body that isn't a payment returns a snapshot with `status=None` and no reference, so it is audited and gets a 200.
 - `get_provider(merchant_account)` imports `MayaProvider` inside the function: `maya/provider.py` imports `base.py`, so a top-level import is circular.
 - `credentials.maya_keys(merchant_account, "vault" | "pwm")` reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_{PUBLIC|SECRET}_KEY`. A missing secret key raises `ImproperlyConfigured`; a missing public key is `None`.
+- `credentials.maya_public_key(merchant_account, "vault" | "pwm") -> str` (Task 12) reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_PUBLIC_KEY` and raises `ImproperlyConfigured` naming the variable when it is missing or blank. The Pay with Maya create uses it.
 
 **Task 3 (`eph/api/authentication.py`):** every DRF view needs a business-unit API key by default. `business_unit_of(request)` returns the `BusinessUnit`. A public DRF view (return routes in Tasks 7 and 11, the webhook in Task 8) opts out with `authentication_classes = []` and `permission_classes = [AllowAny]`.
 
