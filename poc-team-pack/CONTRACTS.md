@@ -30,7 +30,7 @@ Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https:/
 **Shared files, one owner per part:**
 - `eph/providers/maya/provider.py`: `create` dispatches by method to `_create_card` (Task 4), `_create_saved_card` (Task 10) and `_create_wallet` (Task 12). Key choice (Vault or Pay with Maya) lives in `get_status` / `find_by_reference`.
 - `saleor/payment/gateways/maya/checkout.py`: one function per task: `return_url_for` (Task 13), `start_card_payment` (Task 16), `start_wallet_payment` (Task 18).
-- `saleor/payment/views/xendit.py`: Task 14 moves the shared order step out; Task 16 adds the Maya-token filter at the token check; Task 18 adds the wallet branch in `CheckoutView.get`. Keep each change small and rebase before merging.
+- `saleor/payment/views/xendit.py`: Task 14 moves the shared order step out; Task 16 adds the Maya-token filter at the token check; Task 18 adds the wallet branch in `CheckoutView.get` and also guards `ChargeView` and `SubsequentChargeView` (they refuse a Maya payment). Keep each change small and rebase before merging.
 
 ## 2. API rules (EPH REST, TS Section 2)
 
@@ -65,21 +65,23 @@ The payment object and card object shapes are in TS Section 2. They are the same
 ## 3. Callback: EPH → omi-backend
 
 - **URL:** the business unit's callback URL (locally `http://host.docker.internal:8000/api/payments/eph-callback`, because EPH runs in a container).
-- **Headers:** `X-Payment-Timestamp` (unix seconds) and `X-Payment-Signature` = hex HMAC-SHA256 of `f"{timestamp}."` + raw body, with the business unit's callback secret. EPH takes the timestamp and signs when it sends, on every attempt (inline or sweeper); the outbox row never stores headers or a signature. The receiver rejects timestamps older than 300 s and compares with `hmac.compare_digest`.
+- **Headers:** `X-Payment-Timestamp` (unix seconds) and `X-Payment-Signature` = hex HMAC-SHA256 of `f"{timestamp}."` + raw body, with the business unit's callback secret. EPH takes the timestamp and signs when it sends, on every attempt (inline or sweeper); the outbox row never stores headers or a signature. The receiver rejects timestamps more than 300 s old or more than 300 s ahead, checks the signature on the raw body before parsing it, and compares with `hmac.compare_digest`. With no callback secret set, it rejects every callback.
 - **Body:** `{"event_id", "type", "occurred_at", "payment" | "card" | "refund": {object}}`.
 - **Types:** `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `card.saved`, `card.save_failed` (and `refund.*` only with Task 21).
 - **Delivery:** an outbox row is written in the same transaction as the status change. EPH tries it inline (2 s), and the sweeper retries due rows with backoff `1, 2, 4, 8, 15, 30, 60, 60, 60, 60` minutes, 10 attempts, then marks it `dead` and logs `EPH-ALERT callback dead event_id=<id>`. Webhook and return rows start 60 s out; API and requery rows are due at once.
 - **One event per (subject, type):** a duplicate is a no-op.
 - **At least once:** the same callback (same `event_id`) can arrive more than once, for example when a 2xx reply is lost, or when the sweeper picks up a row while the inline attempt is still sending it. The receiver treats a repeat as a no-op and replies `2xx`.
-- **omi-backend replies:** `2xx` = done (including "ignored"); `401` = bad signature or old timestamp; `500` = order creation failed, so the outbox retries.
+- **omi-backend replies:** `2xx` = done (including "ignored"); `400` = a signed body that isn't a JSON object, or a payment object without `reference` or a `pay_` ID (the outbox retries, then marks it `dead`); `401` = bad signature, a timestamp outside the window, or no secret set; `500` = order creation failed, so the outbox retries.
 
 **omi-backend branch order for payment events** (Task 15, same lookups as Xendit V3):
 1. Look up the **active** Payment with `smop_trans_id = reference` and gateway `smop.payments.maya`. Only for `payment.succeeded` / `payment.succeeded_late`, fall back to the newest inactive row. None → `200 ignored` plus an error log.
 2. `payment.succeeded_late` → `record_inactive_attempt` (Treasury refund record, no order), `MAYA-ALERT`.
 3. `payment.succeeded` on a row with `not is_active` and (no order or `NOT_CHARGED`) → `record_inactive_attempt`.
-4. Row already has an order → `handle_repeat`.
+4. Row already has an order → `handle_repeat`. A paid event whose `pay_` ID differs from the stored one is a second capture: the endpoint logs `MAYA-ALERT second capture` first.
 5. Not `payment.succeeded` → `NO_ORDER_CREATED` event with the type, `200`.
-6. Else → `create_order_once(created_from="maya_callback")`, copying `approval_code`, `charged_at = paid_at`, `cc_brand`, `cc_last_digits` and `gateway_payment_request_id` (EPH's `pay_` ID).
+6. Else → `create_order_once(created_from="maya_callback")`, copying `approval_code`, `charged_at = paid_at`, `cc_brand`, `cc_last_digits` and `gateway_payment_request_id` (EPH's `pay_` ID). `channel_code` comes from the payment object's `method`: `maya_wallet` → `PAYMAYA`, `card` → none (as Xendit cards). A value longer than its column is stored empty with a `MAYA-ALERT` log; the order is still created. No amount check in the POC.
+
+**Card events:** `card.saved` → `write_card_copy` (one display copy per user and EPH card ID; a newer card with the same masked number and brand replaces the older copy). An unknown user or a bad `customer_ref` → `200 ignored` plus an error log. `card.save_failed`, `refund.*` and unknown types → `200 ignored`, logged.
 
 ## 4. Payment status rules (EPH)
 
@@ -156,24 +158,58 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `handle_repeat(notification, payment, *, log_tag)`: same or no stored provider ID → "order already created"; a different one on a paid message → `INVALID_PAYMENT` "second capture" event.
 - Logs come from the `saleor.payment.paid_notifications` logger (before Task 14, `saleor.payment.views.xendit`).
 
-**Task 15 (Kazuya), used by Task 17 and the staging requery:** `verify_callback`, `handle_payment_event(request, event_type, payment_obj)`, `write_card_copy(card_obj)`, `MayaPaidNotification`.
+**Task 15 (Kazuya), used by Task 17 and the staging requery:** in `saleor/payment/gateways/maya/callbacks.py`:
+- `verify_callback(body, timestamp, signature, now=None) -> bool`.
+- `handle_payment_event(request, event_type, payment_obj) -> JsonResponse`: the branch order in Section 3.
+- `parse_payment_object(event_type, payment_obj) -> MayaPaidNotification` (raises `ValueError`); `MayaPaidNotification` is a frozen dataclass that fits `PaidNotification`, plus `approval_code`, `paid_at`, `card_brand`, `card_last4`.
+- `write_card_copy(card_obj) -> UserCreditCards | None` (`None` = ignored).
+- `MAYA_CARD_MARKER = "MAYA"` (the `merchant_code_type` of a Maya copy; Tasks 16 and 17 import it from here), `MAYA_ALERT_TAG`, `LOG_TAG = "MAYA-EPH-CALLBACK"`.
+- `EphCallbackView` in `saleor/payment/views/maya.py`, at `eph-callback`. Logs carry IDs only, never the body, the signature or a card number.
+
+**Task 16 (Kazuya), used by Tasks 17 and 18:** in `saleor/payment/gateways/maya/checkout.py`:
+- `start_card_payment(payment, *, card_token, saved_card_id, save_card) -> CardPaymentStart`; `CardPaymentStart` is a frozen dataclass with `next_url` and `failed_status_code` (exactly one is set).
+- `LOG_TAG = "MAYA-CARD-CHECKOUT"`. Logs carry IDs only, never the card token.
+- `POST /api/payments/checkout` params for a Maya payment: `card_token` (a new card), `save_card` (`"true"` saves it) and `token_id` (a saved card's ID). Exactly one of `card_token` and `token_id`. The saved card must be the checkout user's Maya copy. `customer_ref=str(user.pk)` is sent only with `save_card` or a saved card.
+- Failed-page codes: neither or both card params, or `save_card` without a checkout user → `SMOP_MISSING_OR_INVALID_PARAMETER`; a saved card that isn't the shopper's Maya copy → `SMOP_INVALID_XENDIT_TOKEN`; a nonzero third decimal → `SMOP_INVALID_XENDIT_AMOUNT`; any `EphRejected` but `idempotency_conflict` → `SMOP_SERVER_ERROR`; EPH `failed`, `expired` or `cancelled` → `SMOP_NO_ORDER_CREATED`.
+- On `409 idempotency_conflict`, the payment is looked up with `get_payment_by_reference(smop_trans_id)` and routed by its status (table below); a failed lookup goes to the loader.
+- A `redirect_url` is followed only while the status is `pending`, and only if it is a string starting with `https://`; any other `redirect_url` on a `pending` reply goes to the loader plus a `MAYA-ALERT` log.
+- `CheckoutView` treats every Maya payment as a card: checkout can't tell a card from a wallet payment, because no channel is stored at create. The wallet goes through `xendit-checkout` (Task 18).
+- `start_card_payment` and `start_wallet_payment` share one request builder and one `https` check (a refactor in Task 18 that changed no behaviour).
+- The Xendit token checks in `views/main.py` and `views/xendit.py` filter on the checkout user and exclude Maya copies.
+
+**Task 18 (Kazuya):** in `saleor/payment/gateways/maya/checkout.py` and `saleor/payment/views/xendit.py`:
+- `start_wallet_payment(payment) -> str` returns the URL to send the shopper to. It sends EPH `POST /v1/payments` with `reference` = `smop_trans_id`, the two-place amount, `PHP`, method `maya_wallet`, `return_url` = `return_url_for(payment)` and `metadata` `{"payment_id": payment.pk}`; no card fields.
+- `WALLET_LOG_TAG = "MAYA-WALLET-CHECKOUT"`; logs carry IDs only. `WALLET_FAILED_URL` is the failed page, `/api/payments/completed?status=failed`.
+- `CheckoutView.get` (`xendit-checkout`) takes the wallet branch for a Maya payment after `verify_payment_request` and `checkout_started_event` (recorded by the view only) and before the Xendit customer check, so no Xendit customer ID is needed and no Xendit call is made.
+- The branch requires `channel_code=PAYMAYA`; any other channel goes to the failed page. `save_payment_method=true` is ignored and logged.
+- `ChargeView.post` (`xendit/charge`) refuses a Maya payment with `400`, status `FAILED` and error code `SMOP_UNHANDLED_ACTION`. `SubsequentChargeView.get` (`xendit-subsequent-charge`) redirects to its failed URL before writing any event. Both refuse before any Xendit call.
+
+**Task 17 (Kazuya):** in `saleor/payment/gateways/maya/cards.py`, `saleor/graphql/account/mutations/maya_cards.py` and `saleor/payment/views/maya.py`:
+- `creditCards`: a shopper on Maya for cards (`is_maya_card_user`) gets only their `merchant_code_type="MAYA"` copies; everyone else gets the Xendit cards as before.
+- `deleteCreditCard(tokenId)`: the shopper's Maya copy is removed with EPH `DELETE /v1/customers/{user.pk}/cards/{tokenId}` first, then deleted. EPH `404` (`not_found` or `saved_card_not_found`) also deletes it; any other `EphRejected` or `EphUnavailable` → `GRAPHQL_ERROR` on `token`, copy kept. Works whether or not the shopper is still on Maya.
+- `saveMayaCard(cardToken) -> {redirectUrl, cardId}`: only for a logged-in shopper on Maya for cards (otherwise a permission error, no EPH call). Sends EPH `POST /v1/customers/{user.pk}/cards` with `card_token` and `return_url` = `APP_BASE_URL + "/api/payments/eph-card-landing"`. Errors on `cardToken`: empty → `REQUIRED`; `EphRejected` → `INVALID`, except `return_url_not_allowed` and `unauthorized` → `GRAPHQL_ERROR` with `MAYA-ALERT`; `EphUnavailable`, or a reply without a card `id` or without an `https://` `redirect_url` → `GRAPHQL_ERROR` (the reply case logs `MAYA-ALERT`). Writes no copy.
+- `GET /api/payments/eph-card-landing?status=…` → `200 {"status": …}`: `verified`, `failed`, `expired` or `pending`, else `unknown`. No login.
+- `LOG_TAG = "MAYA-CARDS"`; logs carry the user's pk and EPH's card ID only, never the card token.
 
 **What omi-backend does with EPH's create reply** (Task 16 cards, Task 18 wallet):
 
 | EPH reply | omi-backend sends the shopper to |
 |---|---|
 | `failed`, `expired` or `cancelled`, even with a `redirect_url` | the failed page |
-| `pending` with `redirect_url` set | that URL (Maya's 3DS or wallet page) |
+| `pending` with a `redirect_url` starting with `https://` | that URL (Maya's 3DS or wallet page) |
 | `succeeded` (a saved card without 3DS, path D, or a repeat after the payment succeeded) | the check-order loader |
 | `pending` with no `redirect_url`, or `EphUnavailable`, on a card payment | the check-order loader (the result is unknown; EPH finishes it) |
+| An unknown or missing `status`, or `pending` with a `redirect_url` that doesn't start with `https://`, on a card payment | the check-order loader, plus a `MAYA-ALERT` log |
 | `EphRejected` with code `idempotency_conflict` (409: a payment with this reference already exists, so the first attempt may still be paid) | look it up with `get_payment_by_reference` and route by its status with this table, except that a wallet payment still `pending` goes to the check-order loader (its Maya page may still be open); if the lookup fails, the check-order loader |
 | Any other `EphRejected`, a total with a nonzero third decimal, or, on a wallet payment, `pending` with no `redirect_url` or `EphUnavailable` (the shopper never reached Maya's page, so nothing was paid) | the failed page |
+| On a wallet payment, an unknown or missing `status`, or a `redirect_url` that doesn't start with `https://` on any status but `succeeded` | the failed page, plus a `MAYA-ALERT` log |
+| On a wallet payment, `succeeded` with a `redirect_url` that doesn't start with `https://` | the check-order loader, plus a `MAYA-ALERT` log |
 
 The status decides before `redirect_url`: Maya's page is used only while the payment is `pending`.
 
-check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded` or no `status` (every Xendit return) → the loader, as today.
+check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded`, any other value or no `status` (every Xendit return) → the loader, as today.
 
-**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4. `MAYA_ENABLED_CHANNELS` is the only switch for Maya (the ewallet plugin's PayMaya toggle doesn't apply to routed shoppers); keep `PAYMAYA` out of it on shared environments until Task 18 lands.
+**Env settings (omi-backend):** `EPH_BASE_URL`, `EPH_API_KEY`, `EPH_CALLBACK_SECRET`, `MAYA_ENABLED_USER_EMAILS`, `MAYA_ENABLED_CHANNELS`. Same names as TS Section 4. `MAYA_ENABLED_CHANNELS` is the only switch for Maya (the ewallet plugin's PayMaya toggle doesn't apply to routed shoppers); `PAYMAYA` can go into it on a shared environment once Task 18 is merged and deployed and the live local run (success account, insufficient-balance account) has passed. `CARDS` can be added once Task 16 is deployed: before it, `CheckoutView` sent every Maya payment to the failed page.
 
 ## 7. Known staging work from the new gateway ID (not in the POC)
 

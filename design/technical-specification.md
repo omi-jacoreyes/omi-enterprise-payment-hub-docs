@@ -37,7 +37,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 - EPH is the only owner of Maya customer IDs and card tokens.
 - omi-backend keeps a display copy in its existing `UserCreditCards` table: masked number, brand, expiry if Maya returns it, EPH's card ID as `token_id`, and `merchant_code_type = "MAYA"` as the marker. That field is free text, so there is no migration. `payment` stays empty for cards saved without paying.
 - The app keeps using its existing card list and delete calls (`creditCards` and `deleteCreditCard` in GraphQL). Both filter on `payment__gateway` today, which would hide cards saved without paying, so they use the user plus the marker instead.
-- **Which cards a shopper sees:** Xendit cards as today, plus Maya cards only while the shopper is on Maya for cards (allowlist and the card channel). That is also how saved Maya cards are hidden after a rollback (Solution Design, Section 9).
+- **Which cards a shopper sees:** a shopper on Maya for cards (allowlist and the card channel) sees only their Maya cards, because their card payments go through the service, which can't charge a Xendit card. Everyone else sees their Xendit cards as today. That is also how saved Maya cards are hidden after a rollback, and how the Xendit cards come back (Solution Design, Section 9).
 - **One writer:** only the `card.saved` callback writes the copy, for both save flows. It finds the user by `customer_ref` and, inside `transaction.atomic()`, locks the User row and runs `update_or_create` on user plus `token_id`. If the same shopper already has a Maya card with the same masked number and brand, the newest one is kept.
 - The service checks the card's state before sending `card.saved` and skips cards already removed, so a late retry can't bring a removed card back.
 - Removing a card calls the service first, then deletes the copy. If the service is down, the copy stays and the app shows an error.
@@ -46,7 +46,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 
 **Card regression tests** (local and staging; part of the regression matrix in Solution Design, Section 9). A test pins today's `creditCards` behaviour before the resolver changes; today only `deleteCreditCard` has tests.
 - A user not on the allowlist lists, pays with and removes Xendit cards as before.
-- An allowlisted user sees Xendit and Maya cards per the "which cards a shopper sees" rule above.
+- An allowlisted user sees only Maya cards per the "which cards a shopper sees" rule above.
 - A user moved back sees no Maya cards; a Maya `token_id` on the Xendit path fails cleanly; moved to Maya again, the cards return.
 - Shopper A checks out with shopper B's `token_id` and is rejected, in omi-backend and in the service.
 - The same card saved twice leaves one card.
@@ -115,7 +115,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 - `POST {callback_url}` with body `{"event_id", "type", "occurred_at", "payment": <payment object>}`, or `"card": <card object>` for card events.
 - **The card object:** `id`, `customer_ref`, `brand`, `masked_number`, `expiry_month` and `expiry_year` (empty if Maya doesn't return them), `state`, `default`.
 - Headers: `X-Payment-Signature` (HMAC-SHA256 of `timestamp.body` with the business unit's callback secret) and `X-Payment-Timestamp`.
-- The receiver rejects timestamps older than 5 minutes and replies 2xx once it has handled the event, even when it was a duplicate.
+- The receiver checks the signature on the raw body before reading it, rejects timestamps more than 5 minutes old or ahead, and replies 2xx once it has handled the event, even when it was a duplicate or ignored. It never reads the routing switch, so a payment started before Maya is switched off still gets its order.
 - Event types: `payment.succeeded`, `payment.succeeded_late`, `payment.failed`, `payment.expired`, `payment.cancelled`, `refund.succeeded`, `refund.failed`, `card.saved`, `card.save_failed`. omi-backend dispatches on `type`: payment events go through the Solution Design, Section 5.2 branch order; card events write or skip the display copy (Section 1) and need no Payment row.
 
 **Return URL check:** `return_url` must match a per-business-unit allowlist on scheme, host, port and path. The query string changes per payment, so it isn't part of the match.
@@ -126,7 +126,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 |---|---|---|
 | Create the payment (`checkoutPaymentCreate`) | Same values as today ("Maya" e-wallet option, `PAYMAYA`); omi-backend switches allowlisted users to Maya | Gateway and channel values for Maya cards (to define) |
 | Start | `xendit-checkout`, unchanged URL | `POST /api/payments/checkout` with `ref_no` and either a new Maya card token (plus "save this card") or a saved card's `token_id`. Opens Maya's 3DS page, or goes straight to check-order when no 3DS is needed |
-| Saved cards | n/a | The existing `creditCards` list and `deleteCreditCard` mutation, now also returning Maya cards for shoppers on Maya. `expirationDate` can be empty for Maya cards. Saving a card without paying is a new omi-backend endpoint that takes a card token, returns Maya's 3DS page and ends on a card landing URL with `status` (names to define) |
+| Saved cards | n/a | The existing `creditCards` list and `deleteCreditCard` mutation, returning only Maya cards for shoppers on Maya. `expirationDate` can be empty for Maya cards. Saving a card without paying is a new GraphQL mutation, `saveMayaCard(cardToken)`, that returns Maya's verification page (`redirectUrl`) and EPH's card ID (`cardId`), and ends on the card landing URL `/api/payments/eph-card-landing` with `status` (`verified`, `failed`, `expired` or `pending`) |
 | Card tokenization | n/a | The app calls Maya's "Create Payment Token" with Maya's public key. How the app gets the key (an omi-backend config endpoint or the app's own config) is decided in the app integration spec. Maya's hosted 3DS pages are on `*.maya.ph` (sandbox: `payments-web-sandbox.maya.ph`), for the app's webview allowlist |
 | Return | check-order page, then `payments/completed`, unchanged format | Same. Saving a card only ends on the card landing URL |
 | Test data | Allowlisted staging accounts, Maya sandbox wallet | Maya sandbox cards: a 3DS card (pass with the right password; fail with a wrong password or cancel), a non-3DS card for repeat payments without 3DS, a saved card used twice. Decline, expired and failed verification wait for Maya's mock-card list (Solution Design, Section 11) |
@@ -200,17 +200,18 @@ A Maya record whose reference, amount or currency differs from the payment, or i
 | Allowlist check, and the Maya gateway recorded on the Payment row | `checkoutPaymentCreate` (`graphql/payment/mutations.py`) |
 | A minimal Maya Saleor plugin, so the gateway passes the existing gateway checks. It is hidden from the shop's and the checkout's gateway lists: shoppers reach Maya only through the allowlist check | New `saleor/payment/gateways/maya/plugin.py`, added to the plugin list in settings, enabled per environment |
 | `checkoutComplete` refuses a Maya payment, as it does for iPay88: a Maya order is created only from the service's callback | `CheckoutComplete` (`graphql/checkout/mutations.py`) |
-| Maya Wallet branch, before the Xendit customer check | Existing `xendit-checkout` view. Users with a linked Xendit PayMaya account stay on Xendit (`xendit-subsequent-charge`), because wallet linking is out of scope |
+| Maya Wallet branch, before the Xendit customer check. It requires the `PAYMAYA` channel, ignores and logs `save_payment_method`, and sends the shopper to Maya's page, the check-order loader (a `succeeded` reply with no usable page) or the failed page (anything else, including the service being unavailable, because nothing is paid before Maya's page). When the service reports that a payment with this reference already exists, the branch looks it up and routes by its status; a payment still pending, or a lookup that fails, goes to the check-order loader | Existing `xendit-checkout` view. Users with a linked Xendit PayMaya account stay on Xendit (`xendit-subsequent-charge`), because wallet linking is out of scope |
+| The Xendit charge views refuse a Maya payment before any Xendit call, so a crafted request can't create a Xendit charge on a payment recorded as Maya | `ChargeView` (`xendit/charge`) and `SubsequentChargeView` (`xendit-subsequent-charge`) in `views/xendit.py` |
 | Card branch: accepts the app's Maya card token (with "save this card") or a saved card's `token_id`; a saved card is looked up by `token_id`, the logged-in user and the Maya marker, then charged through the service | Existing `POST /api/payments/checkout` view. The Xendit checks there and in the Xendit card view also gain the user filter and reject Maya cards |
 | Maya added to the gateway list that generates `smop_trans_id` | `checkoutPaymentCreate` (`graphql/payment/mutations.py`): today `smop_trans_id` is only generated for the gateways in that list, and it is the reference sent to Maya |
-| Maya cards in the existing card list; removing a card calls the service first | `resolve_credit_cards` (`graphql/account/types.py`): Xendit cards as today, plus `merchant_code_type="MAYA"` cards for shoppers on Maya. `DeleteCreditCard` (`graphql/account/mutations/account.py`): branch on the marker before it reads `payment.checkout` |
+| Maya cards in the existing card list; removing a card calls the service first | `resolve_credit_cards` (`graphql/account/types.py`): only `merchant_code_type="MAYA"` cards for shoppers on Maya for cards, Xendit cards as today for everyone else. `DeleteCreditCard` (`graphql/account/mutations/account.py`): branch on the marker before it reads `payment.checkout` |
 | Display copy of saved Maya cards, written only from the `card.saved` callback | Existing `UserCreditCards` table, no migration. `UserCreditCards.__repr__` assumes an expiry, so Maya copies are never logged with `%r` |
 | Save-a-card-only endpoint (takes a card token, returns Maya's 3DS page) and the card landing URL | New views; route names avoid `checkout`, `completed` and `xendit` |
 | Maya added to the gateway lists that write `gateway_trans_id` | `perform_complete_checkout` (`core/utils/ipay88.py`) |
 | Maya channel codes in `channel_code` choices | Migration, on a `migration/` branch first |
 | Thin HTTP client for EPH | New small module in `saleor/payment` |
 | Callback endpoint: payment events with the Solution Design, Section 5.2 branch order, card events write the display copy | New view, using `perform_complete_checkout`; route name avoids `checkout`, `completed` and `xendit` (the URL patterns are unanchored) |
-| check-order sends any non-success status straight to the failed page | Existing check-order view, small change |
+| check-order sends a `failed`, `expired` or `cancelled` return straight to the failed page; `pending`, `succeeded` and returns with no status still show the loader | Existing check-order view, small change |
 | Requery of pending Maya payments through the status API | New task following the GCash `query_order_task` pattern |
 | Refunds (staging dependency, not POC) | Maya branch in `treasury-refund` and `treasury-refund-status`; Maya branch for order cancellation (`order/actions.py`) |
 
