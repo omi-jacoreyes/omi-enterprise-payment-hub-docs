@@ -234,7 +234,7 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
   - CVC re-entry on repeat payments would pass the CVC through our servers, so it stays off (Section 11).
 - **Saved cards:** charged only for the owning `customer_ref` and the logged-in user (Section 5.4).
 - **Isolation:** every query is filtered by the API key's business unit.
-- **Logs and stored data:** payment and reference IDs only in logs; no card data, keys or full customer details. Full card numbers and CVC are never stored. Provider payloads are stored with an allowlist of fields (IDs, status, amounts, masked card, times), so buyer contact details aren't kept.
+- **Logs and stored data:** payment and reference IDs only in logs; no card data, keys or full customer details. Full card numbers and CVC are never stored. Provider payloads are stored with an allowlist of fields (IDs, status, amounts, the card's brand and last 4 digits, times), so buyer contact details aren't kept.
 
 ## 8. Failure handling
 
