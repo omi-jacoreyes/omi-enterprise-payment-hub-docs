@@ -17,7 +17,7 @@ Build details (saved cards in detail, API contract, data model, changes in omi-b
 | POC path | A local demo of card with 3DS and Maya Wallet first, then the rest of the build, deployed to staging as it lands. A tech discussion with the SMOne app team on how the app consumes it, then the app team integrates on staging. |
 | Decided | The SMOne app team builds the card screens, and the app tokenizes cards with Maya's public key (Section 7). We build and demo the backend, then hand the app team the app integration spec (Technical Specification, Section 2). |
 | Decision needed | The web framework. We recommend Django + Django REST Framework (DRF) with drf-spectacular (Section 10). |
-| Decision needed: Finance | Which settlement report column to reconcile on: **"Merchant RRN"** (likely our `smop_trans_id`, to confirm with Maya) or Maya's "Transaction Reference Number". We propose Merchant RRN, so `gateway_trans_id` keeps today's meaning (Section 11). |
+| Decision needed: Finance | Which settlement report column to reconcile on: **"Merchant RRN"** (our `smop_trans_id`, confirmed by Maya) or Maya's "Transaction Reference Number". We propose Merchant RRN, so `gateway_trans_id` keeps today's meaning (Section 11). |
 
 ## 2. Context and goals
 
@@ -115,7 +115,7 @@ There are four paths to the same result. Whichever arrives first wins; the other
    - Lambda can't keep working after replying, so a failed callback is left to the outbox.
 2. **(B) Return page.**
    - Maya redirects the shopper to the service's `/return`.
-   - The service asks Maya for the status, saves it the same way, and tries the callback.
+   - The service asks Maya for the status, saves it the same way, and tries the callback. If Maya doesn't answer, it uses the status it already has, so a payment that is already final isn't shown as pending.
    - It then redirects the shopper to omi-backend's signed check-order URL with `status` added.
    - On success or `pending`, check-order waits for the order (3 checks, 5 seconds apart, as today) and then shows the completed page. On `failed`, `expired` or `cancelled`, it goes straight to `completed?status=failed`.
    - The `status` parameter only picks the page; only the signed callback creates an order.
@@ -234,7 +234,7 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
   - CVC re-entry on repeat payments would pass the CVC through our servers, so it stays off (Section 11).
 - **Saved cards:** charged only for the owning `customer_ref` and the logged-in user (Section 5.4).
 - **Isolation:** every query is filtered by the API key's business unit.
-- **Logs and stored data:** payment and reference IDs only in logs; no card data, keys or full customer details. Full card numbers and CVC are never stored. Provider payloads are stored with an allowlist of fields (IDs, status, amounts, masked card, times), so buyer contact details aren't kept.
+- **Logs and stored data:** payment and reference IDs only in logs; no card data, keys or full customer details. Full card numbers and CVC are never stored. Provider payloads are stored with an allowlist of fields (IDs, status, amounts, the card's brand and last 4 digits, times), so buyer contact details aren't kept.
 
 ## 8. Failure handling
 
@@ -249,7 +249,8 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 | The service crashes after updating a payment | Status and outbox row were saved in one transaction, so the callback still goes out. |
 | Saved-card failures (abandoned card save, failed pay and save, repeated `card.saved`, another shopper's card, removal while the service is down) | Handled in the card flows; see Technical Specification, Section 1. |
 | EPH is down at checkout | For a card payment the result is unknown, so omi-backend shows the check-order loader and the requery and callback finish it. For a Maya Wallet payment the shopper never reached Maya's page, so omi-backend shows the failed page and the shopper retries as a new attempt. |
-| Our call to Maya times out or returns a 5xx (create, saved cards included) | The pending row is already saved. Look the payment up at Maya by `requestReferenceNumber` first (Maya returns a list, since it doesn't enforce unique references); only a result with the same amount and currency counts. Create it again only if the list is empty and the payment opens a Maya page (a new card with 3DS, or a wallet payment). A saved-card payment charges at once, so it is never created again; it stays pending until the requery finds it. If Maya has two payments for one reference, raise an alert; voiding the extra is manual until Maya's void API is available. |
+| Our call to Maya times out or returns a 5xx (create, saved cards included) | The pending row is already saved. Look the payment up at Maya by `requestReferenceNumber` first (Maya returns a list, since it doesn't enforce unique references); only a result with the same reference, amount and currency counts. Create it again only if the list is empty and the payment opens a Maya page (a new card with 3DS, or a wallet payment). A saved-card payment charges at once, so it is never created again; it stays pending until the requery finds it. If Maya has two payments for one reference, raise an alert; voiding the extra is manual until Maya's void API is available. If Maya refuses that second create because the card token was already used, or because of the key or a rate limit, the payment stays pending with an alert: the refusal says nothing about whether the first create went through. |
+| Maya refuses a create because of the key or a rate limit (401, 403, 429) | The payment is failed and an alert is raised, so a wrong key or a rate limit shows in monitoring instead of looking like declined cards. |
 | Refund call times out | The refund stays `pending` and is looked up at Maya first (Section 5.3). Treasury sees it as pending, not failed. |
 | Database failover (Multi-AZ) | A short burst of errors; callers retry. |
 
@@ -260,6 +261,7 @@ Today's refund code makes a new `uuid4` per call. That would defeat retries, so 
 - `payment.succeeded_late`
 - paid-on-inactive-attempt events
 - duplicate Maya payments for one reference
+- Maya refusing a create because of the key or a rate limit
 
 ## 9. Rollout
 
@@ -345,7 +347,7 @@ Lighter alternative: Django Ninja, which writes endpoints as typed functions and
 | Does Retrieve Card return the card's expiry? | Us, in sandbox | Maya's Create Card response has no expiry; Retrieve Card not checked yet |
 | Do the ₱10 card-verification voids appear in the settlement report? | Maya, then Finance | Inferred that a same-day void doesn't reach settlement; asked with the Merchant RRN question |
 | Wording for the ₱10 card-verification charge in the app | Product | Confirmed from Maya's docs for the save-a-card-only flow |
-| Will Finance reconcile on the report's "Merchant RRN" (our `smop_trans_id`, no change to `gateway_trans_id`) instead of "Transaction Reference Number" (Maya's ID)? | Finance, Maya | Finance's sample report has Merchant RRN, Transaction Reference Number and Acquirer Reference Number columns. Merchant RRN = our `requestReferenceNumber` is inferred from the name, not confirmed. If Finance keeps Transaction Reference Number, ask Maya whether it is `id` or `receipt.transactionId` (both stored). The sample rows look like in-store terminal sales, so also ask Maya whether online Vault payments land in the same report with our reference as Merchant RRN, and whether voids and refunds appear as their own rows with the refund's reference |
+| Will Finance reconcile on the report's "Merchant RRN" (our `smop_trans_id`, no change to `gateway_trans_id`) instead of "Transaction Reference Number" (Maya's ID)? | Finance, Maya | Finance's sample report has Merchant RRN, Transaction Reference Number and Acquirer Reference Number columns. Maya confirmed that Merchant RRN is our `requestReferenceNumber`. If Finance keeps Transaction Reference Number, ask Maya whether it is `id` or `receipt.transactionId` (both stored). The sample rows look like in-store terminal sales, so also ask Maya whether online Vault payments land in the same report with our reference as Merchant RRN, and whether voids and refunds appear as their own rows with the refund's reference |
 | Our own sandbox keys, UAT test cases, Maya's full mock-card list (decline, expired, failed verification), and separate sandbox accounts for staging and UAT (one account means only one environment gets webhooks) | Product, Maya | Waiting on SM naming the merchant account. Maya's public sandbox page lists 6 cards, none labelled for failures |
 | How the app gets Maya's public key: an omi-backend config endpoint or the app's own config | SMOne app team, us | Needed for the app integration spec. PCI: the card form in the app is SAQ A-EP; ask security whether SM has a current SAQ A-EP (today's Xendit card page is served by omi-backend) |
 | Can Maya Checkout, or another page Maya hosts, save a card to a Vault customer? | Maya | Not needed for the POC (the app team builds the card form, and the demo uses a test page). Worth knowing later, because Maya's hosted page would be SAQ A |
