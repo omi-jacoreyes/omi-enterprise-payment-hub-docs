@@ -128,13 +128,16 @@ Ladder 6. If cards are behind at the Jan 15 checkpoint, it lands on staging duri
 
 ### Task 12: Maya Wallet one-time payment in EPH (Kazuya, Jan 4 to 5, reviewed by Jaco)
 
-Ladder 2 (reuses `MayaHttp`, the mapping, `create_payment` and the return route). Branch `feature/PRDV-24238-maya-wallet`; rebase on Tasks 6 and 7 before wiring.
+Ladder 2 (reuses `MayaHttp`, the mapping, `create_payment` and the return route). Branch `feature/PRDV-24238-task-12` from `main`, which has Tasks 6 and 7; PR into `main`.
 
-- **Needs:** fixtures recorded by Kazuya (`pwm_create.json`, `pwm_payment_success.json`, `pwm_payment_failed.json`).
-- **Build:** `_create_wallet`: `POST /payby/v2/paymaya/payments` with the Pay with Maya **public** key (`totalAmount`, `requestReferenceNumber`, the same EPH return URL for success/failure/cancel). Snapshot: `provider_payment_id = paymentId`, `redirect_url = redirectUrl`, `status = None`. `get_status` / `find_by_reference` already use the Pay with Maya **secret** key when `method == "maya_wallet"` (built in Task 4). A wallet create may be retried after an unknown result: the shopper never saw the first page.
+- **Needs:** fixtures recorded by Kazuya. `pwm_create.json` is recorded; `pwm_payment_success.json` and `pwm_payment_failed.json` are still to record.
+- **Build:** `_create_wallet`: `POST /payby/v2/paymaya/payments` with the Pay with Maya **public** key from `maya_public_key(merchant_account, "pwm")` (`totalAmount` with `value` and `currency`, `requestReferenceNumber`, the same EPH return URL for success/failure/cancel, no metadata). Maya's reply is only `paymentId` and `redirectUrl`. Snapshot: `provider_payment_id = paymentId`, `redirect_url = redirectUrl`, `status = None`. `get_status` / `find_by_reference` already use the Pay with Maya **secret** key when `method == "maya_wallet"` (built in Task 4). A wallet create may be retried after an unknown result: the shopper never saw the first page.
 - **Tests** (`tests/providers/test_maya_wallet.py`, `tests/api/test_wallet_payments.py`): uses the Pay with Maya public key and the RRN; returns Maya's redirect URL; status uses the Pay with Maya secret key; success maps receipt and approval code when present, else `None`; insufficient balance maps to `failed`; card fields with `maya_wallet` → 400; return route marks succeeded and queues the callback.
 - **Live check (Kazuya runs, own `.env`):** create a wallet payment with an `EPHPOC-` reference, pay with Maya's success account, open the return route, `GET /v1/payments/{id}`. Repeat with the insufficient-balance account. Record in the ticket whether wallet payments return `receiptNumber` / `approvalCode`.
-- **Commit:** `PRDV-24238 - Add Maya Wallet One-Time Payment`
+- **Commits:**
+  - `PRDV-24238 - Create Maya Wallet Payments Through Pay With Maya`: merged (EPH PR #12).
+  - `PRDV-24238 - Map Maya Wallet Payment Status`: only if the success recording needs it.
+  - `PRDV-24238 - Add Maya Wallet One-Time Payment`
 
 ### Task 22: Load secrets from AWS Secrets Manager (Jaco, by Jan 15)
 
@@ -244,8 +247,8 @@ Ladder 2 (existing `creditCards` / `deleteCreditCard`, `BaseMutation`, `UserCred
 
 Ladder 2 (existing `xendit-checkout` URL and verification; the app is unchanged). Branch `feature/PRDV-24238-maya-wallet` in omi-backend.
 
-- **Build:** in `CheckoutView.get` (`views/xendit.py`), after `checkout_started_event` and before the `xendit_customer_id` check: when `payment.gateway == MAYA`, redirect to `start_wallet_payment(payment)` (EPH `method="maya_wallet"`, `reference=smop_trans_id`, `amount_str(payment.total)`, `PHP`, `return_url_for(payment)`). Failures, including a total with a nonzero third decimal, → `/api/payments/completed?status=failed`. `save_payment_method=true` is ignored for Maya and logged.
-- **Tests:** redirects to Maya's page; `test_maya_wallet_sends_two_place_amount_from_db_total` (saved payment, `refresh_from_db`, then the payload's amount); nonzero third decimal → failed page; needs no Xendit customer ID; EPH unavailable → failed page; `save_payment_method` ignored; Xendit e-wallet payment unchanged. Then run `test_xendit_v3_checkout.py`.
+- **Build:** in `CheckoutView.get` (`views/xendit.py`), after `checkout_started_event` and before the `xendit_customer_id` check: when `payment.gateway == MAYA`, redirect to `start_wallet_payment(payment)` (EPH `method="maya_wallet"`, `reference=smop_trans_id`, `amount_str(payment.total)`, `PHP`, `return_url_for(payment)`). Failures, including a total with a nonzero third decimal, → `/api/payments/completed?status=failed`, except a `409 idempotency_conflict`: look it up with `get_payment_by_reference` and route by its status (`CONTRACTS.md` Section 6), and a failed lookup → the check-order loader. `save_payment_method=true` is ignored for Maya and logged.
+- **Tests:** redirects to Maya's page; `test_maya_wallet_sends_two_place_amount_from_db_total` (saved payment, `refresh_from_db`, then the payload's amount); nonzero third decimal → failed page; needs no Xendit customer ID; EPH unavailable → failed page; `test_maya_wallet_conflict_looks_up_by_reference_not_failed`; `save_payment_method` ignored; Xendit e-wallet payment unchanged. Then run `test_xendit_v3_checkout.py`.
 - **App check (read-only):** in `omi-shopper-app`, confirm the e-wallet flow after `checkoutPaymentCreate` does not branch on the returned `gateway`. Record the answer in the ticket.
 - **Before `PAYMAYA` goes into `MAYA_ENABLED_CHANNELS` on a shared environment** (DECISIONS, 2026-12-22): confirm the other Xendit e-wallet views that look a payment up by `smop_trans_id` (the v3 payment-request view and the linked-account charge view in `views/xendit.py`) can't create a Xendit charge for a Maya payment.
 - **Live local run (Kazuya runs, after Tasks 12, 14 and 15 are merged locally):** allowlisted user, success account → one order, check-order shows completed; insufficient balance → failed page, no order.

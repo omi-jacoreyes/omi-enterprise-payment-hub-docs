@@ -7,7 +7,7 @@ What each task depends on and what it must deliver. If you need to change a name
 | Repo | Branch | Who | Notes |
 |---|---|---|---|
 | `omi-enterprise-payment-hub` (EPH) | `feature/PRDV-24238` | Jaco | Task 1: clone [sm-omi/omi-enterprise-payment-hub](https://github.com/sm-omi/omi-enterprise-payment-hub) (empty), one empty initial commit on `main`, then the feature branch. Migrations live on the feature branch (the new repo has no `migrations` branch). |
-| `omi-enterprise-payment-hub` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 4 (client part); rebase on Tasks 6 and 7 before wiring Task 12. PR into `feature/PRDV-24238`, reviewed by Jaco. |
+| `omi-enterprise-payment-hub` | `feature/PRDV-24238-task-12` | Kazuya | From `main`, which has Tasks 6 and 7, for Task 12. PR into `main`, reviewed by Jaco. |
 | `omi-enterprise-payment-hub` | `feature/PRDV-24238-safety-nets` | Kazuya | From `feature/PRDV-24238` after the demo slice, for Tasks 8, 9 and 5b. PR into `feature/PRDV-24238`, reviewed by Jaco. |
 | `omi-backend` | `feature/PRDV-24238` from `main` | Kazuya (Tasks 13 to 16) | Jaco reviews and pulls it for integration on Jan 6. Its PR targets `main`, but it is not merged until the MVP release: omi-backend's `main` ships to prod. A model change goes on `migration/PRDV-24238` (cut from `migrations`) first. |
 | `omi-backend` | `feature/PRDV-24238-maya-wallet` | Kazuya | From `feature/PRDV-24238` after Task 16, for Tasks 18 and 17; merged back after Jaco's review. |
@@ -20,9 +20,11 @@ Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https:/
 |---|---|---|
 | 1 | Tasks 1 to 3 | Merged Dec 22 |
 | 2 | Task 5a | Merged Dec 23 |
-| 3 | Task 4 | Merged. Its fixtures are recorded from the sandbox. Kazuya branches `feature/PRDV-24238-maya-wallet` once it is pushed |
+| 3 | Task 4 | Merged. Its fixtures are recorded from the sandbox. |
 | 4 | Task 6, stacked on PR 3 | Merged |
 | 5 | Task 7, stacked on PR 4 | Merged |
+| 11 | Reverts the Task 12 create commit, pushed to `main` without a PR | Merged |
+| 12 | Task 12, the Maya Wallet create | Merged |
 | Later | Tasks 8, 9 and 5b (from `safety-nets`), 10, 11, 22, 23 and 24, one PR per task as each lands | By Jan 22 |
 
 **Shared files, one owner per part:**
@@ -49,7 +51,7 @@ Both new repos are on GitHub: EPH at [sm-omi/omi-enterprise-payment-hub](https:/
 | Endpoint | Task | Notes |
 |---|---|---|
 | `GET /healthz` | 1 | `{"status": "ok"}` |
-| `POST /v1/payments` | 6, 10, 12 | `201` new, `200` repeat. Body: `reference`, `amount` (a JSON string, never a number), `currency`, `method` (`card` or `maya_wallet`), `return_url`, `metadata` (an object, optional), optional `merchant_account_code`, card fields (`card_token` or `saved_card_id`, `save_card`, `customer_ref`). Reply: the payment object plus `redirect_url`, Maya's page, `null` unless `status` is `pending`, also on a `200` repeat (the stored page is kept, never returned once the payment is final). It can also be `null` while `pending`: the first request is still running, or a Maya timeout EPH couldn't resolve or that it resolved by lookup (the lookup has no Maya page). The SMOP backend checks `status` before `redirect_url`. A Maya rejection is still `201`, with `status: failed` and `redirect_url: null`, and so is a payment EPH could not send to Maya (a missing setting, or a method not built yet). `save_card` and `saved_card_id` get `400 validation_error` until Task 10. A Maya timeout that EPH couldn't resolve is `201` with `status: pending` and `redirect_url: null`: send the shopper to the loader. |
+| `POST /v1/payments` | 6, 10, 12 | `201` new, `200` repeat. Body: `reference`, `amount` (a JSON string, never a number), `currency`, `method` (`card` or `maya_wallet`), `return_url`, `metadata` (an object, optional), optional `merchant_account_code`, card fields (`card_token` or `saved_card_id`, `save_card`, `customer_ref`). `maya_wallet` takes none of the card fields (`400 validation_error`). Reply: the payment object plus `redirect_url`, Maya's page, `null` unless `status` is `pending`, also on a `200` repeat (the stored page is kept, never returned once the payment is final). It can also be `null` while `pending`: the first request is still running, or a Maya timeout EPH couldn't resolve or that it resolved by lookup (the lookup has no Maya page). The SMOP backend checks `status` before `redirect_url`. A Maya rejection is still `201`, with `status: failed` and `redirect_url: null`, and so is a payment EPH could not send to Maya (a missing setting, or a method not built yet). `save_card` and `saved_card_id` get `400 validation_error` until Task 10. A Maya timeout that EPH couldn't resolve is `201` with `status: pending` and `redirect_url: null`: send a card shopper to the loader; a wallet shopper never got Maya's page, so the failed page (Section 6). |
 | `GET /v1/payments/{id}`, `GET /v1/payments?reference=` | 6 | Scoped to the business unit; another unit's payment, an unknown ID or a malformed ID → 404. `reference` missing → 400 |
 | `GET /return/{payment_id}` | 7 | No auth. Asks Maya, applies, then `302` to the `return_url` with `status=` appended. On a Maya timeout or error, or before the payment has a Maya ID, `status` is the payment's stored status (`pending` unless it is already final). Ignores the browser's `Accept` header; an unknown ID → `404` JSON |
 | `POST /webhooks/maya/{merchant_account_code}` | 8 | Signature then IP check. Always `200` after verification. Never calls Maya |
@@ -109,12 +111,13 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 - `CreatePaymentRequest`: `merchant_account`, `method`, `reference`, `amount`, `return_url`, `card_token`, `provider_customer_id`, `provider_card_token`.
 - `ProviderTimeout` (timeout, connection error, **5xx or 408**: the result is unknown) and `ProviderError(code, message, http_status)` (any other 4xx). On the lookups (`get_status`, `find_by_reference`), 401, 403 and 429 are `ProviderTimeout` too, because a key problem or a rate limit says nothing about the payment; on `create` they stay `ProviderError`. A redirect, or a success reply EPH can't read, that has no payment ID or that has a field in an unexpected format, is also `ProviderTimeout`. A 4xx with no Maya code gets the code `http_<status>`. `ProviderTokenUsed` (a `ProviderError` subclass) is raised when Maya says the card token was already used (`PY0007`).
 - `find_by_reference` returns `[]` when Maya has no payment for the reference: an empty list or `404` with code `PY0009`. Every other reply raises, so a wrong key is never read as "not found".
-- Neither Maya's lookup by reference nor its read by payment ID returns the 3DS page for an unpaid payment (sandbox). Only the create reply has it, so `redirect_url` is `None` on every `get_status` and `find_by_reference` result for a card.
+- Neither Maya's lookup by reference nor its read by payment ID returns the page to open for an unpaid payment (sandbox). Only the create reply has it, so `redirect_url` is `None` on every `get_status` and `find_by_reference` result for a card or a wallet payment.
 - `amount` has 2 places and is never rounded: `1500.504` stays `1500.504`, so it can't match a `1500.50` row. `payload` holds amounts as strings, so it can be stored as JSON. `channel` is Maya's `fundSource.type`. `paid_at` is set only for `PAYMENT_SUCCESS`: `paymentAt`, else `updatedAt`.
 - `PaymentProvider` protocol: `create`, `get_status(merchant_account, method, provider_payment_id)`, `find_by_reference(merchant_account, method, reference) -> list`, `verify_webhook(merchant_account, headers, body, source_ip) -> ProviderPayment | None`, `create_customer`, `link_card`, `get_card`, `delete_card`.
 - `verify_webhook` returns `None` only when verification fails. A verified body that isn't a payment returns a snapshot with `status=None` and no reference, so it is audited and gets a 200.
 - `get_provider(merchant_account)` imports `MayaProvider` inside the function: `maya/provider.py` imports `base.py`, so a top-level import is circular.
 - `credentials.maya_keys(merchant_account, "vault" | "pwm")` reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_{PUBLIC|SECRET}_KEY`. A missing secret key raises `ImproperlyConfigured`; a missing public key is `None`.
+- `credentials.maya_public_key(merchant_account, "vault" | "pwm") -> str` (Task 12) reads `EPH_MAYA_{secret_ref}_{VAULT|PWM}_PUBLIC_KEY` and raises `ImproperlyConfigured` naming the variable when it is missing or blank. The Pay with Maya create uses it.
 
 **Task 3 (`eph/api/authentication.py`):** every DRF view needs a business-unit API key by default. `business_unit_of(request)` returns the `BusinessUnit`. A public DRF view (return routes in Tasks 7 and 11, the webhook in Task 8) opts out with `authentication_classes = []` and `permission_classes = [AllowAny]`.
 
@@ -159,11 +162,14 @@ Payload fields kept from Maya (everything else is dropped before storing): `id`,
 
 | EPH reply | omi-backend sends the shopper to |
 |---|---|
-| `redirect_url` set | that URL (Maya's 3DS or wallet page) |
-| `succeeded`, no `redirect_url` (saved card, path D) | the check-order loader |
-| `pending`, no `redirect_url`, or `EphUnavailable` (cards) | the check-order loader (the result is unknown; EPH finishes it) |
-| `EphRejected` with code `idempotency_conflict` (409: a payment with this reference already exists, so the first attempt may still be paid) | look it up with `get_payment_by_reference` and route by its status with this table; if the lookup fails, the check-order loader |
-| `failed`, any other `EphRejected`, a total with a nonzero third decimal, or `EphUnavailable` on a wallet payment (the shopper never reached Maya's page, so nothing was paid) | the failed page |
+| `failed`, `expired` or `cancelled`, even with a `redirect_url` | the failed page |
+| `pending` with `redirect_url` set | that URL (Maya's 3DS or wallet page) |
+| `succeeded` (a saved card without 3DS, path D, or a repeat after the payment succeeded) | the check-order loader |
+| `pending` with no `redirect_url`, or `EphUnavailable`, on a card payment | the check-order loader (the result is unknown; EPH finishes it) |
+| `EphRejected` with code `idempotency_conflict` (409: a payment with this reference already exists, so the first attempt may still be paid) | look it up with `get_payment_by_reference` and route by its status with this table, except that a wallet payment still `pending` goes to the check-order loader (its Maya page may still be open); if the lookup fails, the check-order loader |
+| Any other `EphRejected`, a total with a nonzero third decimal, or, on a wallet payment, `pending` with no `redirect_url` or `EphUnavailable` (the shopper never reached Maya's page, so nothing was paid) | the failed page |
+
+The status decides before `redirect_url`: Maya's page is used only while the payment is `pending`.
 
 check-order: `status` in `failed`, `expired` or `cancelled` → failed page; `pending`, `succeeded` or no `status` (every Xendit return) → the loader, as today.
 
