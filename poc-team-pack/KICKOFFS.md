@@ -221,9 +221,14 @@ Ladder 2 (existing `CheckoutView`, failure redirects, `return_url_for`).
 - **Build:** a Maya branch before the Xendit branch in `saleor/payment/views/main.py`; the Xendit token checks there and in `views/xendit.py` gain `user=payment.checkout.user` and `.exclude(merchant_code_type="MAYA")`; `start_card_payment` in `checkout.py`; the check-order change.
 - **POST params:** `card_token` (new token) with `save_card`, or `token_id` (saved card): exactly one, else `SMOP_MISSING_OR_INVALID_PARAMETER`. A saved card must be the shopper's Maya card, else `SMOP_INVALID_XENDIT_TOKEN`.
 - **EPH payload:** `reference=smop_trans_id`, `amount_str(total)`, `PHP`, `method="card"`, the card fields, `customer_ref=str(user.pk)` when saving or using a saved card, `return_url_for(payment)`, `metadata={"payment_id": …}`. Outcomes: the table in `CONTRACTS.md` Section 6.
-- **Tests:** new card → Maya 3DS with the signed check-order return URL; pay and save sends `customer_ref` and `save_card`; saved card without 3DS → check-order; `test_eph_pending_without_redirect_goes_to_check_order`; `test_eph_unavailable_goes_to_check_order_not_failed`; `EphRejected` → failed; `test_card_checkout_sends_two_place_amount_from_db_total`; nonzero third decimal → failed; another user's Maya token rejected; a Maya token on the Xendit path fails; another user's Xendit token rejected; own Xendit token still works; check-order `failed|expired|cancelled` → failed page; `pending` and `succeeded` → loader; `test_check_order_signature_still_valid_with_status_appended` (`get_loading_url(payment) + "&status=succeeded"` → 200).
+- **Tests:** new card → Maya 3DS with the signed check-order return URL; pay and save sends `customer_ref` and `save_card`; saved card without 3DS → check-order; `test_eph_pending_without_redirect_goes_to_check_order`; `test_eph_unavailable_goes_to_check_order_not_failed`; `EphRejected` → failed, except `idempotency_conflict`; `test_card_checkout_sends_two_place_amount_from_db_total`; nonzero third decimal → failed; another user's Maya token rejected; a Maya token on the Xendit path fails; another user's Xendit token rejected; own Xendit token still works; check-order `failed|expired|cancelled` → failed page; `pending` and `succeeded` → loader; `test_check_order_signature_still_valid_with_status_appended` (`get_loading_url(payment) + "&status=succeeded"` → 200).
 - **Then:** run the pinning test and `test_xendit_views.py` too.
-- **Commit:** `PRDV-24238 - Add Maya Card Checkout Branch`
+- **After review (omi-backend PR #7582):** route by EPH's `status` before using `redirect_url` (`CONTRACTS.md` Section 6). On `409 idempotency_conflict`, look the payment up with `get_payment_by_reference(smop_trans_id)` and route by its status; a failed lookup goes to check-order.
+- **Tests (after review):** `test_eph_final_failure_with_maya_page_goes_to_failed_page`, `test_eph_succeeded_with_maya_page_goes_to_check_order`, `test_eph_unknown_status_with_maya_page_goes_to_check_order_with_alert`, `test_eph_rejected_without_conflict_never_looks_up`, `test_conflict_with_open_or_paid_payment_goes_to_check_order`, `test_conflict_with_final_failure_goes_to_failed_page`, `test_conflict_with_failed_lookup_goes_to_check_order`.
+- **Commits:**
+  - `PRDV-24238 - Add Maya Card Checkout Branch`
+  - `PRDV-24238 - Check EPH Status Before The Maya Page In Card Checkout`
+  - `PRDV-24238 - Look Up The Maya Card Payment When EPH Reports A Conflict`
 
 ### Task 17: Saved Maya cards in GraphQL, save-only mutation, card landing (Kazuya, from Jan 15, reviewed by Jaco)
 
@@ -244,7 +249,12 @@ Ladder 2 (existing `xendit-checkout` URL and verification; the app is unchanged)
 - **App check (read-only):** in `omi-shopper-app`, confirm the e-wallet flow after `checkoutPaymentCreate` does not branch on the returned `gateway`. Record the answer in the ticket.
 - **Before `PAYMAYA` goes into `MAYA_ENABLED_CHANNELS` on a shared environment** (DECISIONS, 2026-12-22): confirm the other Xendit e-wallet views that look a payment up by `smop_trans_id` (the v3 payment-request view and the linked-account charge view in `views/xendit.py`) can't create a Xendit charge for a Maya payment.
 - **Live local run (Kazuya runs, after Tasks 12, 14 and 15 are merged locally):** allowlisted user, success account → one order, check-order shows completed; insufficient balance → failed page, no order.
-- **Commit:** `PRDV-24238 - Add Maya Wallet Checkout Branch`
+- **After review (omi-backend PR #7583):** route by EPH's `status` before using `redirect_url` (`CONTRACTS.md` Section 6): an unknown status goes to the failed page with an alert, since a wallet shopper never got Maya's page. On `409 idempotency_conflict`, look the payment up with `get_payment_by_reference(smop_trans_id)` and route by its status; `pending` goes to check-order, because the first try may have opened Maya's page, and a failed lookup goes to check-order.
+- **Tests (after review):** `test_maya_wallet_final_failure_with_maya_page_goes_to_failed_page`, `test_maya_wallet_succeeded_with_maya_page_goes_to_check_order`, `test_maya_wallet_unknown_status_with_maya_page_goes_to_failed_page_with_alert`, `test_maya_wallet_rejected_without_conflict_never_looks_up`, `test_maya_wallet_conflict_with_open_or_paid_payment_goes_to_check_order`, `test_maya_wallet_conflict_with_final_failure_goes_to_failed_page`, `test_maya_wallet_conflict_with_failed_lookup_goes_to_check_order`.
+- **Commits:**
+  - `PRDV-24238 - Add Maya Wallet Checkout Branch`
+  - `PRDV-24238 - Check EPH Status Before The Maya Page In Wallet Checkout`
+  - `PRDV-24238 - Look Up The Maya Wallet Payment When EPH Reports A Conflict`
 
 ### Task 19: omi-backend requery backstop
 
