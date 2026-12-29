@@ -63,7 +63,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 - **Idempotency:**
   - `POST /v1/payments`: the `reference` (unique per business unit) is the key. It is up to 36 characters (Maya's `requestReferenceNumber` limit), letters, digits, `_` and `-`, and may not start with `C-`, so it is sent to Maya as is. A repeat with the same body returns the current payment; a different body returns `409`.
   - Refunds: they need an `Idempotency-Key`, with the same behaviour.
-- **Amounts:** decimal strings in pesos (`"1500.50"`), currency `PHP`.
+- **Amounts:** decimal strings in pesos with exactly 2 decimals (`"1500.50"`), currency `PHP`. Any other form, `"1500.5"` included, is rejected.
 - **IDs:** UUIDs with a type prefix (`pay_…`, `card_…`), so the unauthenticated return URLs can't be guessed.
 - **Merchant account:** payment and card calls may pass a `merchant_account_code`; without it, the business unit's default account is used.
 - **`metadata`:** up to 8 KB, and no personal data.
@@ -108,7 +108,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 | Endpoint | Purpose |
 |---|---|
 | `POST /webhooks/maya/{merchant_account_code}` | Maya webhooks for that merchant account. |
-| `GET /return/{payment_id}` | Where Maya sends the shopper back. The service asks Maya for the status, then redirects to the business unit's `return_url` with `status` added. |
+| `GET /return/{payment_id}` | Where Maya sends the shopper back. The service asks Maya for the status, then redirects to the business unit's `return_url` with `status` added. If Maya can't answer, `status` is the payment's stored status. |
 | `GET /return/cards/{card_id}` | Where Maya sends the shopper back after saving a card. The service reads the card's state from Maya, sends `card.saved` or `card.save_failed`, then redirects to the `return_url` given when saving, with `status` added. |
 
 **EPH → business unit (callback)**
@@ -189,9 +189,9 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 |---|---|---|
 | `pending` | `succeeded`, `failed`, `cancelled` | Maya's webhook, return page or requery |
 | `pending` | `expired` | Only when Maya's status API says so, never from our own clock |
-| `expired` | `succeeded` | Maya's status API confirms a late payment. Sends `payment.succeeded_late` and raises an alert |
+| `expired`, `failed`, `cancelled` | `succeeded` | Maya confirms money was taken after EPH called the payment final. Sends `payment.succeeded_late` and raises an alert |
 
-Any other change is logged in `payment_event` and ignored. For omi-backend, `charge_status` (fully or partly refunded) comes from comparing `refunded_amount` with the amount paid.
+A Maya record whose reference, amount or currency differs from the payment, or is missing, is never applied; it is logged in `payment_event` with an alert. The same status again is not a change and writes nothing. When the payment already has a Maya payment ID, a failure, expiry or cancellation of another Maya payment with the same reference is logged and ignored; a success of it is applied. Any other change is logged in `payment_event` and ignored. A Maya status with no meaning here (for example voided, refunded, or still waiting for 3DS) is logged in `payment_event` with Maya's raw status and changes nothing. For omi-backend, `charge_status` (fully or partly refunded) comes from comparing `refunded_amount` with the amount paid.
 
 ## 4. Changes in omi-backend
 
