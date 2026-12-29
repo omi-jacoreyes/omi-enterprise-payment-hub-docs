@@ -110,7 +110,7 @@ The POC ran locally: EPH and the SMOP backend side by side, against Maya's publi
   - The reply carries `redirect_url` only while the payment is pending. A repeat after the payment succeeded or failed gets `redirect_url: null`, so a caller can't send the shopper back to a Maya page that is already used.
   - EPH saves the payment before it calls Maya, and holds no database transaction during the call.
   - Requests are checked before anything is saved: the reference format (no `C-` prefix, at most 36 characters), the amount (a string with exactly 2 decimals, from 0.01 to 999,999,999.99), `PHP` only, the card fields for each method, `metadata` up to 8 KB, and the return URL allowlist.
-  - An amount without exactly 2 decimals, such as `"1500.5"` or `"1500"`, gets `400` with a message that says the amount must be a string with exactly two decimal places.
+  - An amount without exactly 2 decimals, such as `"1500.5"` or `"1500"`, gets `400` with a message that describes the format: a string of up to 9 digits, a dot, then exactly two digits.
   - Each business unit sees only its own payments; another unit's payment is `404`.
   - A rejection from Maya (4xx) returns the payment as `failed`, recorded in the payment's audit trail. A refusal because of the key (401 or 403) or a rate limit (429) also raises an `EPH-ALERT`, so a key mix-up doesn't look like every card failing.
   - A payment EPH cannot send to Maya, because a setting is missing or the method isn't built yet, is returned as `failed` with an `EPH-ALERT`. It is never left pending.

@@ -73,7 +73,7 @@ The build details behind **Enterprise Payment Hub (EPH): Solution Design** (the 
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /v1/payments` | Create a payment. Request: `reference`, `amount`, `currency`, `method` (`maya_wallet`, `card`), and for cards either `card_token` (new card, with optional `save_card`) or `saved_card_id`. `customer_ref` is required with `save_card` and with `saved_card_id`; a saved card that isn't that customer's, or isn't `VERIFIED`, returns `404`. Also `return_url` and `metadata`. Response: the payment object below, plus `redirect_url`, Maya's page, set only while the payment is `pending` and `null` once it is final: a saved-card payment that completes without 3DS, or a repeat request after the payment settled. |
+| `POST /v1/payments` | Create a payment. Request: `reference`, `amount`, `currency`, `method` (`maya_wallet`, `card`), and for cards either `card_token` (new card, with optional `save_card`) or `saved_card_id`. `customer_ref` is required with `save_card` and with `saved_card_id`; a saved card that isn't that customer's, or isn't `VERIFIED`, returns `404`. Also `return_url` and `metadata`. Response: the payment object below, plus `redirect_url`, Maya's page, `null` once the payment is final (a saved-card payment that completes without 3DS, or a repeat request after the payment settled), and it can be `null` while `pending` too. Check `status` first. |
 | `GET /v1/payments/{id}` and `GET /v1/payments?reference=` | The payment object. |
 | `POST /v1/customers/{customer_ref}/cards` | Save a card: `card_token`, `return_url`. Returns the card object and Maya's 3DS `redirect_url`. |
 | `GET /v1/customers/{customer_ref}/cards` | List a shopper's saved cards (card objects). |
