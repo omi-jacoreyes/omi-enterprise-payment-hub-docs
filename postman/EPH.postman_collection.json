@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "EPH",
-    "description": "Enterprise Payment Hub API. Set eph_api_key in your environment's current value only. Get maya_card_token from Maya's Create Payment Token with the Vault public key and a test card from Maya's Sandbox Credentials page.",
+    "description": "Enterprise Payment Hub API. Set eph_api_key in your environment's current value only. Get maya_card_token from Maya's Create Payment Token with the Vault public key and a test card from Maya's Sandbox Credentials page. The Callbacks and omi-backend folders call omi-backend on smop_base_url; set eph_callback_secret, shopper_password and smop_token in current values only.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -130,6 +130,276 @@
             "description": "Public route Maya sends the shopper to after the 3DS page. EPH asks Maya for the status, applies it, then replies 302 to the payment's return_url with status appended (pending while Maya still waits for 3DS, or on a Maya timeout or error). Turn off Settings > Automatically follow redirects to see the Location header."
           },
           "response": []
+        }
+      ]
+    },
+    {
+      "name": "Callbacks",
+      "item": [
+        {
+          "name": "Replay EPH callback",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.variables.get(\"eph_callback_secret\");",
+                  "if (!secret) {",
+                  "  throw new Error(\"Set eph_callback_secret in your environment's current value\");",
+                  "}",
+                  "const body = pm.variables.replaceIn(pm.request.body.raw);",
+                  "const timestamp = Math.floor(Date.now() / 1000).toString();",
+                  "const signature = CryptoJS.HmacSHA256(`${timestamp}.${body}`, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: \"X-Payment-Timestamp\", value: timestamp });",
+                  "pm.request.headers.upsert({ key: \"X-Payment-Signature\", value: signature });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{callback_body}}"
+            },
+            "url": {
+              "raw": "{{smop_base_url}}/api/payments/eph-callback",
+              "host": [
+                "{{smop_base_url}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "eph-callback"
+              ]
+            },
+            "description": "Sends a callback body again, signed like EPH signs it (CONTRACTS.md Section 3): X-Payment-Signature is the hex HMAC-SHA256 of the timestamp, a dot and the raw body, with eph_callback_secret (omi-backend's EPH_CALLBACK_SECRET). Paste an outbox row's payload into callback_body (DEMO.md, safety nets). omi-backend answers 2xx and creates no second order."
+          }
+        }
+      ]
+    },
+    {
+      "name": "omi-backend",
+      "description": "omi-backend GraphQL calls for the Maya flows. Log in first: tokenCreate saves smop_token.",
+      "item": [
+        {
+          "name": "tokenCreate",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($email: String!, $password: String!) {\n  tokenCreate(email: $email, password: $password) {\n    token\n    accountErrors { field message code }\n  }\n}",
+                "variables": "{\n  \"email\": \"{{shopper_email}}\",\n  \"password\": \"{{shopper_password}}\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{smop_base_url}}/graphql/",
+              "host": [
+                "{{smop_base_url}}"
+              ],
+              "path": [
+                "graphql",
+                ""
+              ]
+            },
+            "description": "Logs the shopper in and saves the token as smop_token."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.response.json().data?.tokenCreate?.token;",
+                  "if (token) {",
+                  "  pm.environment.set(\"smop_token\", token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "checkoutPaymentCreate",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "JWT {{smop_token}}"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($checkoutId: ID!, $input: PaymentInput!) {\n  checkoutPaymentCreate(checkoutId: $checkoutId, input: $input) {\n    payment { gateway smopTransId total { amount currency } }\n    paymentErrors { field message code }\n  }\n}",
+                "variables": "{\n  \"checkoutId\": \"{{checkout_id}}\",\n  \"input\": { \"gateway\": \"smop.payments.xendit\", \"channelCode\": \"CARDS\" }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{smop_base_url}}/graphql/",
+              "host": [
+                "{{smop_base_url}}"
+              ],
+              "path": [
+                "graphql",
+                ""
+              ]
+            },
+            "description": "Creates the payment for a prepared checkout and saves its smopTransId as payment_reference. For an allowlisted shopper the gateway comes back as smop.payments.maya. Maya Wallet: gateway smop.payments.ewallet, channelCode PAYMAYA."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ref = pm.response.json().data?.checkoutPaymentCreate?.payment?.smopTransId;",
+                  "if (ref) {",
+                  "  pm.environment.set(\"payment_reference\", ref);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "saveMayaCard",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "JWT {{smop_token}}"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($cardToken: String!) {\n  saveMayaCard(cardToken: $cardToken) {\n    redirectUrl\n    cardId\n    accountErrors { field message code }\n  }\n}",
+                "variables": "{\n  \"cardToken\": \"{{maya_card_token}}\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{smop_base_url}}/graphql/",
+              "host": [
+                "{{smop_base_url}}"
+              ],
+              "path": [
+                "graphql",
+                ""
+              ]
+            },
+            "description": "Saves a card without paying. Open redirectUrl in a browser for Maya's verification."
+          }
+        },
+        {
+          "name": "me { creditCards }",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "JWT {{smop_token}}"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query {\n  me {\n    creditCards(first: 20) {\n      edges { node { tokenId cardType cardNumber expirationDate createdAt } }\n    }\n  }\n}",
+                "variables": "{}"
+              }
+            },
+            "url": {
+              "raw": "{{smop_base_url}}/graphql/",
+              "host": [
+                "{{smop_base_url}}"
+              ],
+              "path": [
+                "graphql",
+                ""
+              ]
+            },
+            "description": "Lists the shopper's saved cards, Maya cards included."
+          }
+        },
+        {
+          "name": "deleteCreditCard",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "JWT {{smop_token}}"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($tokenId: String!) {\n  deleteCreditCard(tokenId: $tokenId) {\n    creditCard { tokenId cardNumber }\n    accountErrors { field message code }\n  }\n}",
+                "variables": "{\n  \"tokenId\": \"{{credit_card_token_id}}\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{smop_base_url}}/graphql/",
+              "host": [
+                "{{smop_base_url}}"
+              ],
+              "path": [
+                "graphql",
+                ""
+              ]
+            },
+            "description": "Removes a saved card. Take tokenId from me { creditCards }."
+          }
         }
       ]
     }
