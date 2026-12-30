@@ -54,6 +54,7 @@ Never run bare `python` or `pytest` on the host for EPH.
 - `EPH_BASE_URL`, `EPH_API_KEY` (printed once by `eph_create_business_unit`), `EPH_CALLBACK_SECRET`
 - `MAYA_ENABLED_USER_EMAILS` (your test shopper), `MAYA_ENABLED_CHANNELS` (`CARDS,PAYMAYA`)
 - `ALLOWED_HOSTS`: include `127.0.0.1` and `host.docker.internal`
+- `CORS_ALLOWED_ORIGINS`: include `http://127.0.0.1:8090`, so the demo page's GraphQL calls aren't blocked by the browser (`DEMO.md`)
 - `APP_BASE_URL`: `http://127.0.0.1:8000`, no trailing slash (no default; `return_url_for` and `saveMayaCard` build the return URLs from it)
 
 ## 5. First run (human runs)

@@ -18,6 +18,7 @@ Start every Claude session with:
 | `TESTING.md` | How to write tests that can fail, fixtures, sandbox checks, regression matrix |
 | `LOCAL-SETUP.md` | Running EPH and omi-backend together on your machine |
 | `MAYA-REFERENCES.md` | The Maya developer hub pages each task builds on: flows, endpoints, webhooks, errors, sandbox credentials |
+| `DEMO.md` | The demo runbook: env checklist, start order, demo script, reset (Task 20) |
 | `DECISIONS.md` | Decisions made during the build, newest first, with what each one changes |
 | `claude/` | `eph-CLAUDE.md` (becomes EPH's committed `CLAUDE.md`) and `omi-backend-CLAUDE.local.md` (personal, never committed) |
 | `POC-RESULTS.md` | The "POC Results" Confluence page: per AC, what to show or discuss, then the results. **Updated after every task** (Section 7) |
